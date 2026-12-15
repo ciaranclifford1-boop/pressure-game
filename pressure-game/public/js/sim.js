@@ -62,7 +62,9 @@ function dropHeld(S) {
   else { S.mv[id] = [Math.round(w[0] * 10) / 10, Math.round(w[2] * 10) / 10]; const ks = Object.keys(S.mv); if (ks.length > 24) delete S.mv[ks[0]]; S.got = S.got.filter(g => g !== id); }
   S.cl[4] = -1; S.cl[3] = 0; ev(S, 'drop', id);
 }
-function doPing(S) { S.pg = [S.pg[0] + 1, Math.round(S.sub[0]), Math.round(S.sub[2])]; ev(S, 'ping'); }
+export const sonarLv = S => S.up[UPK.indexOf('sonar')] || 0;
+export const pingRange = S => sonarLv(S) >= 3 ? 750 : 500;
+function doPing(S) { S.pg = [S.pg[0] + 1, Math.round(S.sub[0]), Math.round(S.sub[2]), pingRange(S)]; ev(S, 'ping'); }
 function endBoss(S, why) { if (!S.boss) return; for (const c of S.cr) if (c[8]) { const a = H.ai.get(c[0]); if (a) { a.mode = 3; a.t = 2; a.leave = 1; } } S.boss = 0; H.bossT = 0; ev(S, 'bossgone', why); }
 function lose(S, why = 'flood') {
   S.imp = 0; S.pr = 0; H.overT = 0;
@@ -227,7 +229,7 @@ export function hostStep(S, dt, crew) {
     const a = S.ack[c.id], p = c.p;
     while (a.length < 8) a.push(0);
     if (p.fire && p.fire !== a[1]) { a[1] = p.fire; if (c.id === S.pi && H.shotCd <= 0 && !S.dk) bowFire(S, x, y, z, fx, fz); }
-    if (p.ping && p.ping !== a[2]) { a[2] = p.ping; if (c.id === S.nv && H.pingCd <= 0) { doPing(S); H.pingCd = 5; } }
+    if (p.ping && p.ping !== a[2]) { a[2] = p.ping; const sl = sonarLv(S); const may = (c.id === S.nv && sl >= 1) || (c.id === S.pi && sl >= 2); if (!may) ev(S, 'noping', c.id === S.pi ? 2 : 1); else if (H.pingCd <= 0) { doPing(S); H.pingCd = sl >= 4 ? 2.5 : 5; } }
     if (c.id === S.nv && p.wp !== undefined) S.wp = p.wp || 0;
     // turrets
     TURRETS.forEach((T, i) => { if (S[T.seat] !== c.id) return; const aim = Array.isArray(p.ta) ? p.ta : [0, 0]; const tap = p.tfc && p.tfc !== a[7]; if (tap) a[7] = p.tfc; S.tu[i] = [clamp(+aim[0] || 0, -TURRET_YAW, TURRET_YAW), clamp(+aim[1] || 0, TURRET_PITCH[0], TURRET_PITCH[1])]; if ((p.tf || tap) && H.tcd[i] <= 0 && !S.dk) turretFire(S, i); });

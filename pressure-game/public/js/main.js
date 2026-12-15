@@ -8,7 +8,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, MEGA, SEED, setSeed, newSeed, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
-import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
+import { sonarLv, pingRange, newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
 import { initCloud, onUser, signIn, signOut, loadCloud, saveCloud, deleteCloud, CLOUD } from './cloud.js';
 import { NET, connect, publish, others, hostWorld, elect } from './net.js';
 import { initAudio, SFX, audioUpdate, setVolume } from './audio.js';
@@ -80,7 +80,7 @@ let S = newState();
 let playing = false, T0 = 0, tNow = 0;
 const P = { x: .4, z: 1.6, yaw: 0, pitch: 0, want: null, view: 'inside', bob: 0, stepT: 0, patch: -1, buy: [0, 0], fire: 0, ping: 0, wp: 0, name: 'Diver', color: CREW_COLORS[0], since: Date.now(), walk: 0, seatLook: 0, seatPitch: 0, orbit: 0, wantT: 0, shop: false, cm: false, grab: 0, ci: [0, 0, 0], ta: [0, 0], tf: false, tfc: 0, breath: 1, ko: 0, hose: false, vac: 0, jy: 0, jv: 0, viewing: false, take: 0, sell: 0, bb: 0, rel: 0, shopMode: 'ship' };
 const RS = { x: S.sub[0], y: S.sub[1], z: S.sub[2], yaw: S.sub[3], fl: 0 }; // render-smoothed sub
-let seenMega = new Set(), seenSites = new Set(), discovered = new Set(), lastEv = 0, shake = 0, hurt = 0, flicker = 0, alarmT = 0, revealed = new Set(), pingAnim = -1, pingPos = [0, 0], blipT = -99, zoneShown = -1, chargeT = -99, lastBanner = 0;
+let pingR = 500, seenMega = new Set(), seenSites = new Set(), discovered = new Set(), lastEv = 0, shake = 0, hurt = 0, flicker = 0, alarmT = 0, revealed = new Set(), pingAnim = -1, pingPos = [0, 0], blipT = -99, zoneShown = -1, chargeT = -99, lastBanner = 0;
 const cam = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), init: false };
 
 // ---------------- input ----------------
@@ -89,7 +89,7 @@ let mouseHeld = false, mouseLocked = false, dragLook = false, lastMX = 0, lastMY
 const touch = { mx: 0, my: 0, stickId: null, lookId: null, lx: 0, ly: 0, act: false, actEdge: false, fire: false, up: false, dn: false };
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
-  if (!K[e.code]) { if (e.code === 'KeyE') ePressed = true; if (e.code === 'KeyF') clickFire = true; if (e.code === 'KeyG') toggleClaw(); if (e.code === 'KeyB') releaseBlood(); if (e.code === 'Escape') { if (!closeOverlays()) togglePause(); } if (e.code === 'KeyM' && P.mode === 'nav') openMap(); }
+  if (!K[e.code]) { if (e.code === 'KeyE') ePressed = true; if (e.code === 'KeyF') clickFire = true; if (e.code === 'KeyG') toggleClaw(); if (e.code === 'KeyB') releaseBlood(); if (e.code === 'KeyR' && P.mode === 'pilot') pilotPing(); if (e.code === 'Escape') { if (!closeOverlays()) togglePause(); } if (e.code === 'KeyM' && P.mode === 'nav') openMap(); }
   K[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', e => { K[e.code] = false; });
@@ -145,8 +145,10 @@ if (isTouch) {
   hold('bAct', 'act'); hold('bFire', 'fire'); hold('bUp', 'up'); hold('bDn', 'dn');
   $('bClaw').addEventListener('touchstart', e => { e.preventDefault(); toggleClaw(); }, { passive: false });
   $('bBlood').addEventListener('touchstart', e => { e.preventDefault(); releaseBlood(); }, { passive: false });
+  $('bPing').addEventListener('touchstart', e => { e.preventDefault(); pilotPing(); }, { passive: false });
 }
 function toggleView() { if (P.mode === 'pilot' && !P.cm) { P.view = P.view === 'inside' ? 'chase' : 'inside'; P.orbit = 0; SFX.ui(); } }
+function pilotPing() { if (P.mode !== 'pilot') return; P.ping++; SFX.ui(); }
 function releaseBlood() { if (P.mode !== 'pilot') return; P.rel++; }
 function toggleClaw() { if (P.mode === 'pilot') { if (!P.cm && crewList().length > 1) { toast('With crew aboard, the claw is worked from the claw seat', 'info'); return; } P.cm = !P.cm; P.orbit = P.cm ? Math.PI / 2 : 0; P.seatPitch = P.cm ? .15 : 0; SFX.ui(); if (P.cm) toast('Claw control — move, lower, grab. G to return', 'info'); } }
 
@@ -297,7 +299,7 @@ function drawMap(t) {
   for (const L of LANDMARKS) { const known = S.disc && S.disc.includes(L.id); if (!known && !discovered.has(L.id)) continue; const [px, py] = mapXY(L.x, L.z); mg.strokeStyle = known ? '#ffffff' : 'rgba(255,255,255,.5)'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px, py - 8); mg.lineTo(px + 8, py); mg.lineTo(px, py + 8); mg.lineTo(px - 8, py); mg.closePath(); mg.stroke(); mg.fillStyle = known ? '#e8f6fb' : 'rgba(232,246,251,.6)'; mg.fillText(known ? L.name : '?', px + 11, py + 5); }
   const hz = TREASURES[TREASURES.length - 1]; if (!revealed.has(hz.id)) { const [px, py] = mapXY(hz.x, hz.z); mg.strokeStyle = 'rgba(255,61,110,.5)'; mg.setLineDash([6, 6]); mg.beginPath(); mg.arc(px, py, 26, 0, 7); mg.stroke(); mg.setLineDash([]); mg.fillStyle = 'rgba(255,61,110,.8)'; mg.font = '700 18px Barlow'; mg.fillText('?', px - 4, py + 6); }
   if (S.wp) { const [px, py] = mapXY(S.wp[0], S.wp[1]); mg.strokeStyle = '#fff'; mg.lineWidth = 3; mg.beginPath(); mg.moveTo(px - 10, py); mg.lineTo(px + 10, py); mg.moveTo(px, py - 10); mg.lineTo(px, py + 10); mg.stroke(); mg.beginPath(); mg.arc(px, py, 14, 0, 7); mg.stroke(); }
-  if (pingAnim >= 0) { const [px, py] = mapXY(pingPos[0], pingPos[1]); mg.strokeStyle = `rgba(77,255,143,${1 - pingAnim})`; mg.lineWidth = 3; mg.beginPath(); mg.arc(px, py, pingAnim * 550 / (MAP.x1 - MAP.x0) * MAP.w, 0, 7); mg.stroke(); }
+  if (pingAnim >= 0) { const [px, py] = mapXY(pingPos[0], pingPos[1]); mg.strokeStyle = `rgba(77,255,143,${1 - pingAnim})`; mg.lineWidth = 3; mg.beginPath(); mg.arc(px, py, pingAnim * pingR / (MAP.x1 - MAP.x0) * MAP.w, 0, 7); mg.stroke(); }
   // sub
   const [sx, sy] = mapXY(RS.x, RS.z); mg.save(); mg.translate(sx, sy); const fx = -Math.sin(RS.yaw), fz = -Math.cos(RS.yaw); mg.rotate(Math.atan2(fz, fx)); mg.fillStyle = '#ffc21a'; mg.beginPath(); mg.moveTo(16, 0); mg.lineTo(-10, 9); mg.lineTo(-6, 0); mg.lineTo(-10, -9); mg.fill(); mg.restore();
   mg.fillStyle = '#e8f6fb'; mg.font = '700 20px Barlow'; mg.fillText(fmtD(-RS.y), sx + 18, sy - 12);
@@ -309,9 +311,10 @@ mapc.addEventListener('pointerdown', e => {
   const [x, z] = mapWorld(px, py); P.wp = [Math.round(x), Math.round(z)]; SFX.ui();
 });
 $('pingBtn').onclick = () => { P.ping++; SFX.ui(); };
+function syncPingBtn() { const sl = sonarLv(S); $('pingBtn').disabled = sl < 1; $('pingBtn').textContent = sl < 1 ? 'NO SONAR' : 'PING'; $('pingBtn').style.opacity = sl < 1 ? .45 : ''; }
 $('wpClear').onclick = () => { P.wp = 0; SFX.ui(); };
 $('mapClose').onclick = () => { standUp(); };
-function openMap() { MAP.cx = null; $('mapov').hidden = false; releaseLock(); }
+function openMap() { MAP.cx = null; $('mapov').hidden = false; syncPingBtn(); releaseLock(); }
 function releaseLock() { quietUnlock = performance.now() + 400; try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { } }
 
 // ---------------- shop ----------------
@@ -386,7 +389,7 @@ function handleEvents() {
       case 'hit': SFX.hit(); shake = 1.2; hurt = 1; flicker = .8; break;
       case 'crush': SFX.creak(); shake = Math.max(shake, .4); toast('Hull groaning — ascend!', 'bad'); break;
       case 'fix': SFX.fix(); break;
-      case 'ping': SFX.ping(); pingAnim = 0; pingPos = [S.pg[1], S.pg[2]]; blipT = tNow; for (const t of TREASURES) if (Math.hypot(t.x - S.pg[1], t.z - S.pg[2]) < 550) revealed.add(t.id); for (const q of SITES) if (Math.hypot(q.x - S.pg[1], q.z - S.pg[2]) < 650) seenSites.add(q.id); for (const m of MEGA) if (Math.hypot(m.x - S.pg[1], m.z - S.pg[2]) < 650 + m.rad) seenMega.add(m.id); for (const L of LANDMARKS) if (Math.hypot(L.x - S.pg[1], L.z - S.pg[2]) < 600) discovered.add(L.id); break;
+      case 'ping': SFX.ping(); pingAnim = 0; pingPos = [S.pg[1], S.pg[2]]; pingR = S.pg[3] || 500; blipT = tNow; for (const t of TREASURES) if (Math.hypot(t.x - S.pg[1], t.z - S.pg[2]) < pingR) revealed.add(t.id); for (const q of SITES) if (Math.hypot(q.x - S.pg[1], q.z - S.pg[2]) < 650) seenSites.add(q.id); for (const m of MEGA) if (Math.hypot(m.x - S.pg[1], m.z - S.pg[2]) < 650 + m.rad) seenMega.add(m.id); for (const L of LANDMARKS) if (Math.hypot(L.x - S.pg[1], L.z - S.pg[2]) < 600) discovered.add(L.id); break;
       case 'roar': SFX.roar(CTYPES[a] === 'levi'); chargeT = tNow; break;
       case 'fire': SFX.fire(); break;
       case 'zap': SFX.zap(); spark(a[0], a[1], a[2]); break;
@@ -413,6 +416,7 @@ function handleEvents() {
       case 'buy': cloudDirty = 2; SFX.buy(); toast(a === 0 ? `Hull rated to ${fmtD(UPG.hull.vals[S.up[0]])} — level ${S.up[0] + 1} open` : `${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
       case 'nofunds': SFX.deny(); if (a !== undefined) toast('Not enough money', 'bad'); break;
       case 'implode': startImplosion(); break;
+      case 'noping': SFX.deny(); toast(sonarLv(S) < 1 ? 'No sonar fitted — buy it from the Shipwright at an outpost' : 'The pilot\'s ping needs the next Sonar upgrade', 'bad'); break;
       case 'pumpfull': SFX.deny(); toast('Bilge pump tank is full — dock at an outpost to empty it', 'bad'); break;
       case 'mine': { SFX.hit(); SFX.kill(); spark(a[0], a[1], a[2], 0xffb070, 60); bubbles.emit(a[0], a[1], a[2], 80); const dd = Math.hypot(a[0] - RS.x, a[1] - RS.y, a[2] - RS.z); shake = Math.max(shake, clamp(2.4 - dd / 30, .2, 2.4)); if (a[3]) { hurt = 1; flicker = 1; toast('Hit a sea mine!', 'bad'); } break; }
       case 'sting': flicker = 1.2; SFX.zap(); if (tNow - (window.__stingT || -99) > 8) { window.__stingT = tNow; toast('Jellyfish bloom — the stings are shorting the hull!', 'bad'); } break;
@@ -929,13 +933,13 @@ function updateHUD(dt, t) {
   let pi = '';
   const clawing2 = P.mode === 'claw' || (P.mode === 'pilot' && P.cm);
   if (clawing2) { const cable = UPG.claw.vals[S.up[6]], out = Math.max(0, CLAW.rest[1] - S.cl[1]); const h = S.cl[4]; pi = `Cable ${out.toFixed(0)} / ${cable} m · ${h >= 0 ? 'Holding ' + TTYPE[TREASURES[h].type].name + ' (' + (TSIZE[TREASURES[h].type] || 1) + ' space' + ((TSIZE[TREASURES[h].type] || 1) > 1 ? 's' : '') + ')' + ' — reel up to stow' : (isTouch ? '▼ lower · ▲ raise · GRAB' : 'Shift lower · Space raise · Click grab')}`; }
-  else if (P.mode === 'pilot') pi = S.dk ? 'Docked · throttle to depart' : `${Math.abs(S.sub[4]).toFixed(1)} m/s · ${S.sub[6] < -.5 ? '↓' : S.sub[6] > .5 ? '↑' : ''}${Math.abs(S.sub[6]).toFixed(0)} m/s${crewList().length > 1 ? '' : ` · ${isTouch ? 'CLAW' : 'G'} claw`}${S.blood ? ` · ${isTouch ? 'BLOOD' : 'B'} blood ×${S.blood}` : ''}`;
+  else if (P.mode === 'pilot') pi = S.dk ? 'Docked · throttle to depart' : `${Math.abs(S.sub[4]).toFixed(1)} m/s · ${S.sub[6] < -.5 ? '↓' : S.sub[6] > .5 ? '↑' : ''}${Math.abs(S.sub[6]).toFixed(0)} m/s${crewList().length > 1 ? '' : ` · ${isTouch ? 'CLAW' : 'G'} claw`}${sonarLv(S) >= 2 ? ` · ${isTouch ? 'PING' : 'R'} ping` : ''}${S.blood ? ` · ${isTouch ? 'BLOOD' : 'B'} blood ×${S.blood}` : ''}`;
   else if (P.mode === 'gun') pi = `${SEAT_NAME[P.gunSeat]} · turret L${S.up[8] + 1} · ${isTouch ? 'stick aims · FIRE' : 'mouse aims · hold click / F to fire'}`;
   else if (S.dk) pi = `Docked at ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name} · walk aft to trade`;
   $('pilotInfo').textContent = pi;
   $('netchip').textContent = NET.status === 'reconnecting' ? 'Reconnecting…' : NET.status === 'offline' ? 'Disconnected' : NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard${NET.host ? ' · host' : ''}` : NET.status === 'connecting' ? 'Connecting…' : 'Solo';
   const seatedCtl = P.mode === 'pilot' || P.mode === 'claw';
-  $('bBlood').style.visibility = P.mode === 'pilot' && S.blood > 0 && !S.dk ? 'visible' : 'hidden';
+  $('bBlood').style.visibility = P.mode === 'pilot' && S.blood > 0 && !S.dk ? 'visible' : 'hidden'; $('bPing').style.visibility = P.mode === 'pilot' && sonarLv(S) >= 2 && !S.dk ? 'visible' : 'hidden';
   $('bView').style.visibility = 'hidden'; $('bFire').style.visibility = seatedCtl || P.mode === 'gun' ? 'visible' : 'hidden'; $('bFire').textContent = clawing2 ? 'GRAB' : 'FIRE';
   $('bClaw').style.visibility = P.mode === 'pilot' && crewList().length <= 1 ? 'visible' : 'hidden'; $('bClaw').textContent = P.cm ? 'HELM' : 'CLAW';
   $('bUp').style.visibility = seatedCtl || P.mode === 'walk' ? 'visible' : 'hidden'; $('bDn').style.visibility = seatedCtl ? 'visible' : 'hidden';
