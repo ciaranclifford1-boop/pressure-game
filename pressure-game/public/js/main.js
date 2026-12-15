@@ -917,7 +917,6 @@ function updateHUD(dt, t) {
   if (depth > rating * .85 && depth <= rating) al.push(['Hull stress ' + Math.round(depth / rating * 100) + '%', 'warn']);
   if (holdUsed(S.cg) >= UPG.cargo.vals[S.up[5]]) al.push(['Storage hold full — return to sell', 'warn']);
   if (S.boss && !S.boss.wait) al.push([`Boss: ${S.boss.n} — man the guns!`, '']);
-  { const nx = S.up[0] + 1; if (nx < LEVELS.length) { const gx = LEVELS[nx].x0 + cliffShift(RS.z, nx); if (gx - RS.x < 400) al.push([`Hull limit ahead — ${LEVELS[nx].name} needs a hull upgrade`, 'warn']); } }
   const ah = al.map(([t, c]) => `<div class="alert ${c}"><svg width="16" height="16" viewBox="0 0 20 20"><path d="M10 2l9 16H1z" fill="#fff"/><path d="M10 8v4M10 14.5v.5" stroke="#b01018" stroke-width="2.2" stroke-linecap="round"/></svg>${t}</div>`).join('');
   if ($('alerts')._h !== ah) { $('alerts').innerHTML = ah; $('alerts')._h = ah; }
   // crew

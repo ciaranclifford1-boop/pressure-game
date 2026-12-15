@@ -142,7 +142,6 @@ export function hostStep(S, dt, crew) {
       else if (hz.kind === 'jelly' && d < HAZ_R.jelly && H.stingT <= 0) { H.stingT = 2.5; ev(S, 'sting'); if (Math.random() < .35) spawnLeak(S); }
       else if (hz.kind === 'debris' && d < HAZ_R.debris * hz.s + 2.5) { const dx = x - hz.x, dz = z - hz.z, l = Math.hypot(dx, dz) || 1; x = hz.x + dx / l * (HAZ_R.debris * hz.s + 2.6); z = hz.z + dz / l * (HAZ_R.debris * hz.s + 2.6); if (Math.abs(spd) > 7 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } spd *= -.2; }
     }
-    { const nx = S.up[0] + 1; if (nx < LEVELS.length) { const bx = LEVELS[nx].x0 + cliffShift(z, nx) - 25; if (x > bx) { x = bx; spd *= .3; H.gateT = (H.gateT || 0) - dt; if (H.gateT <= 0) { H.gateT = 4; ev(S, 'gate', nx); } } } } z = clamp(z, WORLD.z0 + 150, WORLD.z1 - 150);
     for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - o.z); if (od < 18 && Math.abs(y - o.dock.y) < 60) { x = o.x + (x - o.x) / od * 18; z = o.z + (z - o.z) / od * 18; spd *= .5; } }
     if (H.undockT <= 0) for (const o of OUTPOSTS) {
       const D = o.dock;
