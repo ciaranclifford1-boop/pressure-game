@@ -32,7 +32,7 @@ export const LEVELS = [
 // The ocean is a long rectangle: shallows on the far left (west), getting deeper level by level as you head right (east).
 // Each level is a vast, rolling seabed several kilometres across, ending in a cliff down to the next.
 export const ZH = 3600; // half-width north–south
-const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3500, 3600, 3600, 2600];
+const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3500, 3600, 3600, 2600].map(l => Math.round(l * .65));
 {
   let x = 0;
   LEVELS.forEach((L, i) => {
