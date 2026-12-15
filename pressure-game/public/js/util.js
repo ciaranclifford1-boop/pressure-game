@@ -6,8 +6,12 @@ export const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 export function angDiff(a, b) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
 export function rng(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
+// every expedition has its own world seed; seed 1 is the original hand-tuned world
+export let SEED = 1;
+export const seedK = base => SEED === 1 ? base : ((SEED * 7919) ^ (base * 104729)) | 0;
 const perm = new Uint8Array(512);
-{ const r = rng(7); const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+function seedNoise() { const r = rng(seedK(7)); const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+seedNoise();
 const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
 function g2(h, x, y) { switch (h & 7) { case 0: return x + y; case 1: return -x + y; case 2: return x - y; case 3: return -x - y; case 4: return x; case 5: return -x; case 6: return y; default: return -y; } }
 export function noise(x, y) {
@@ -60,12 +64,16 @@ export const ZONES = LEVELS.map(L => ({ name: L.name, d: L.top }));
 export const zoneOf = levelOf;
 export const atm = d => 1 + d / 10.06;
 // outposts on every third level, a little way past the cliff, in the middle of the channel
-export const OUTPOSTS = [0, 3, 6, 9, 12].map((lv, k) => {
-  const L = LEVELS[lv]; const x = L.x0 + L.cw + (k ? 450 : 350), z = 0; const g = baseDepth(x, z + 30);
-  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x, z: z - 48, dock: { x, y: k ? -g + 16 : -9, z, yaw: Math.PI } };
-});
-export const OUTPOST = { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z };
-export const DOCK = OUTPOSTS[0].dock;
+export const OUTPOSTS = [], OUTPOST = { x: 0, z: 0 }, DOCK = { x: 0, y: 0, z: 0, yaw: Math.PI };
+function genOutposts() {
+  const r = rng(seedK(61)); OUTPOSTS.length = 0;
+  [0, 3, 6, 9, 12].forEach((lv, k) => {
+    const L = LEVELS[lv]; const x = L.x0 + L.cw + (k ? 450 : 350) + (SEED === 1 ? 0 : r() * 400), z = SEED === 1 || !k ? 0 : (r() * 2 - 1) * (ZH - 1200); const g = baseDepth(x, z + 30);
+    OUTPOSTS.push({ k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x, z: z - 48, dock: { x, y: k ? -g + 16 : -9, z, yaw: Math.PI } });
+  });
+  Object.assign(OUTPOST, { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z }); Object.assign(DOCK, OUTPOSTS[0].dock);
+}
+genOutposts();
 export const MEGA = []; // colossal sail-through ruins, filled in below
 export function terrainH(x, z) {
   const bd = baseDepth(x, z); let h = -bd; const dep = bd;
@@ -155,7 +163,7 @@ export const UPG = {
   cannon: { name: 'Bow cannon', desc: 'Pilot’s forward gun', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [800, 4000, 18000, 70000], fmt: v => v.toFixed(1) + '×' },
   lights: { name: 'Floodlights', desc: 'Light range in the dark', vals: [60, 90, 130, 180, 240], cost: [600, 3000, 14000, 60000], fmt: v => v + ' m' },
   pumps: { name: 'Bulkhead seals', desc: 'Leaks let water in more slowly', vals: [1, .8, .64, .5, .38], cost: [600, 3000, 14000, 50000], fmt: v => Math.round(v * 100) + '% inflow' },
-  pump: { name: 'Bilge pump tank', desc: 'How much water the hose can hoover at sea before you must dock to empty it', vals: [1.5, 2.5, 4, 6, 9], cost: [800, 4000, 16000, 60000], fmt: v => v + ' sub-loads' },
+  pump: { name: 'Bilge pump tank', desc: 'Seconds of hose suction at sea before you must dock to empty the tank', vals: [15, 25, 40, 60, 90], cost: [800, 4000, 16000, 60000], fmt: v => v + ' s of pumping' },
   cargo: { name: 'Storage hold', desc: 'Rack space in the hold — big finds take more room', vals: [6, 10, 16, 24, 36], cost: [500, 3000, 15000, 60000], fmt: v => v + ' spaces' },
   claw: { name: 'Claw arm', desc: 'Cable length and winch speed', vals: [25, 40, 60, 80, 110], cost: [600, 3000, 14000, 50000], fmt: v => v + ' m' },
 };
@@ -209,18 +217,26 @@ export const bloodCost = tier => Math.round(120 * Math.pow(1.7, tier) / 10) * 10
 const LM = [['Coral Arch', 0, 'arch', -1.2], ['Sunken Seaplane', 1, 'plane', -1.95], ['Kelp Cathedral', 2, 'kelpring', -1.3], ['The Sunken Galleon', 4, 'galleon', -1.85],
   ['Ironclad Graveyard', 5, 'ironclad', -1.05], ['Gate of the Drowned King', 6, 'gate', -1.4], ['Temple of Tides', 8, 'temple', -2.0], ['Whale Fall', 9, 'whale', -1.15],
   ['Vent Fields', 10, 'vents', -1.9], ['Crystal Spires', 11, 'crystals', -1.3], ['The Monolith', 13, 'monolith', -1.75], ['Heart of the Abyss', 14, 'heartsite', 0]];
-export const LANDMARKS = LM.map(([name, lv, kind, a], i) => {
-  const L = LEVELS[lv]; let x, z;
-  if (kind === 'heartsite') { x = L.x1 - 350; z = 0; } else { x = L.x0 + L.cw + (L.x1 - L.x0 - L.cw) * (.35 + ((-a * 1.37) % 1) * .45); z = Math.sin(i * 2.3 + 1) * (ZH - 900); }
-  return { name, kind, lv, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 };
-});
+export const LANDMARKS = [];
+function genLandmarks() {
+  const r = rng(seedK(83)); LANDMARKS.length = 0;
+  LM.forEach(([name, lv, kind, a], i) => {
+    const L = LEVELS[lv]; let x, z;
+    if (kind === 'heartsite') { x = L.x1 - 350; z = SEED === 1 ? 0 : (r() * 2 - 1) * (ZH - 1200); }
+    else if (SEED === 1) { x = L.x0 + L.cw + (L.x1 - L.x0 - L.cw) * (.35 + ((-a * 1.37) % 1) * .45); z = Math.sin(i * 2.3 + 1) * (ZH - 900); }
+    else { x = L.x0 + L.cw + (L.x1 - L.x0 - L.cw) * (.2 + r() * .65); z = (r() * 2 - 1) * (ZH - 900); }
+    LANDMARKS.push({ name, kind, lv, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 });
+  });
+}
+genLandmarks();
 
 // ---------- megastructures: colossal ruins big enough to sail between (shared by renderer and physics) ----------
 // each part is a box: { x, z (world centre), w, d (footprint), ry, y0, y1, glow }
 const MEGA_KINDS = [['ring', 'arches'], ['ring', 'arches'], ['arches', 'colonnade'], ['aqueduct', 'colonnade'], ['aqueduct', 'colonnade'], ['colonnade', 'city'],
   ['city', 'colonnade'], ['city', 'aqueduct'], ['city', 'colonnade'], ['ribcage', 'city'], ['ribcage', 'aqueduct'], ['city', 'obelisks'], ['ribcage', 'obelisks'], ['obelisks', 'ribcage'], ['obelisks', 'ribcage']];
-{
-  const r = rng(9001);
+function genMega() {
+  MEGA.length = 0;
+  const r = rng(seedK(9001));
   LEVELS.forEach((L, lv) => {
     for (let n = 0; n < 3; n++) {
       let cx, cz, k = 0, ok;
@@ -266,6 +282,7 @@ const MEGA_KINDS = [['ring', 'arches'], ['ring', 'arches'], ['arches', 'colonnad
     }
   });
 }
+genMega();
 // push a sphere out of any megastructure part; returns the push vector length (0 if no contact)
 export function megaPush(p, rr) {
   let hit = 0;
@@ -291,8 +308,9 @@ const SITE_KINDS = [['boat', 'arch', 'anchor'], ['boat', 'plane', 'containers', 
   ['temple', 'colosseum', 'statue', 'ziggurat'], ['whale', 'columns', 'colosseum', 'statue'], ['vents', 'whale', 'statue', 'ziggurat'], ['crystals', 'cathedral', 'statue'],
   ['obelisks', 'cathedral', 'ringgate'], ['monolith', 'obelisks', 'ringgate'], ['obelisks', 'ringgate', 'cathedral']];
 export const SITES = [];
-{
-  const r = rng(777);
+function genSites() {
+  SITES.length = 0;
+  const r = rng(seedK(777));
   LEVELS.forEach((L, lv) => {
     if (lv === 14) return; const n = 24 - Math.floor(lv / 2), kinds = SITE_KINDS[lv];
     for (let i = 0; i < n; i++) {
@@ -302,13 +320,15 @@ export const SITES = [];
       SITES.push({ id: SITES.length, kind: kinds[(r() * kinds.length) | 0], lv, x, z, y: terrainH(x, z), rot: r() * 6.283, s: 1 + lv * .09 + r() * .2, seed: (r() * 1e6) | 0 });
     }
   });
-  const pr = rng(31); const LL = LEVELS[14]; for (let i = 0; i < 8; i++) { const x = LL.x0 + LL.cw + 200 + pr() * (LL.x1 - LL.x0 - LL.cw - 500), z = (pr() * 2 - 1) * (ZH - 600); SITES.push({ id: SITES.length, kind: pr() < .5 ? 'obelisks' : 'ringgate', lv: 14, x, z, y: terrainH(x, z), rot: pr() * 6.28, s: 2.2, seed: i }); }
+  const pr = rng(seedK(31)); const LL = LEVELS[14]; for (let i = 0; i < 8; i++) { const x = LL.x0 + LL.cw + 200 + pr() * (LL.x1 - LL.x0 - LL.cw - 500), z = (pr() * 2 - 1) * (ZH - 600); SITES.push({ id: SITES.length, kind: pr() < .5 ? 'obelisks' : 'ringgate', lv: 14, x, z, y: terrainH(x, z), rot: pr() * 6.28, s: 2.2, seed: i }); }
 }
+genSites();
 // ---------- drifting hazards: tethered sea mines, stinging jelly blooms, floating wreck debris ----------
 export const HAZ_R = { mine: 5.5, jelly: 14, debris: 7 };
 export const HAZARDS = [];
-{
-  const r = rng(5150);
+function genHazards() {
+  HAZARDS.length = 0;
+  const r = rng(seedK(5150));
   LEVELS.forEach((L, lv) => {
     const counts = { mine: 26 + lv * 3, jelly: 7 + (lv >> 1), debris: 10 };
     for (const kind of ['mine', 'jelly', 'debris']) for (let i = 0; i < counts[kind]; i++) {
@@ -320,10 +340,12 @@ export const HAZARDS = [];
     }
   });
 }
+genHazards();
 export const TREASURES = [];
 export let HEART = 0;
+let curGen = 0;
 export function genTreasures(gen = 0) {
-  TREASURES.length = 0; const r = rng(4242 + gen * 977); let id = 0;
+  TREASURES.length = 0; curGen = gen; const r = rng(seedK(4242) + gen * 977); let id = 0;
   const pick = list => { const tw = list.reduce((s, x) => s + x[1], 0); let v = r() * tw; for (const [t, w] of list) { v -= w; if (v <= 0) return t; } return list[0][0]; };
   const add = (type, x, z, lv) => { const y = terrainH(x, z); TREASURES.push({ id: id++, type, x, y, z, rot: r() * 6.28, value: Math.round(TTYPE[type].base * (.85 + r() * .4) * (1 + lv * .12) / 10) * 10 }); };
   const counts = [34, 32, 32, 30, 30, 28, 28, 26, 26, 24, 24, 22, 22, 20, 12];
@@ -343,6 +365,12 @@ export function genTreasures(gen = 0) {
   return TREASURES;
 }
 genTreasures(0);
+// regenerate the whole ocean for another expedition's seed
+export function setSeed(seed) {
+  seed = (seed | 0) || 1; if (seed === SEED) return false; SEED = seed;
+  seedNoise(); MEGA.length = 0; genOutposts(); genLandmarks(); genMega(); genSites(); genHazards(); genTreasures(curGen); return true;
+}
+export const newSeed = () => 2 + Math.floor(Math.random() * 2e9);
 
 export const OBJ = [
   { t: 'Take the helm', h: 'Walk to the cockpit and sit in the pilot seat' },

@@ -1,14 +1,14 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift, HAZARDS, HAZ_R, megaPush } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, SEED, WORLD, LEVELS, cliffShift, HAZARDS, HAZ_R, megaPush } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
 const ST0 = () => ({ sal: 0, sold: 0, buys: 0, kills: 0, idols: 0, heart: 0, win: 0, earned: 0, maxD: 0, disc: 0, blood: 0, bosses: 0, maxLv: 0 });
-export function saveData(S) { return { v: 4, ts: Date.now(), code: S.code || '', m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen || 0, got: S.got, cg: S.cg, blood: S.blood || 0, home: S.home || 0 }; }
+export function saveData(S) { return { v: 4, ts: Date.now(), seed: S.seed || 1, code: S.code || '', m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen || 0, got: S.got, cg: S.cg, blood: S.blood || 0, home: S.home || 0 }; }
 export function readLocal() { try { const s = JSON.parse(localStorage.getItem(SAVE.key) || 'null'); return s && s.v === 4 ? s : null; } catch (e) { return null; } }
 export function applySave(S, s) {
   if (!s || s.v !== 4) return S;
-  S.code = s.code || '';
+  S.code = s.code || ''; S.seed = s.seed || 1;
   S.m = s.m || 0; S.up = (s.up || []).slice(); S.ob = s.ob || 0; S.st = Object.assign(ST0(), s.st || {});
   S.got = (s.got || []).slice(); S.disc = (s.disc || []).slice(); S.gen = s.gen || 0; S.cg = (s.cg || []).map(c => c.slice()); S.blood = s.blood || 0;
   S.home = clamp(s.home || 0, 0, OUTPOSTS.length - 1); const d = OUTPOSTS[S.home].dock; S.sub = [d.x, d.y, d.z, d.yaw, 0, 0, 0]; S.dk = S.home + 1;
@@ -20,7 +20,7 @@ export function newState() {
   const S = {
     t: 0, sub: [d.x, d.y, d.z, d.yaw, 0, 0, 0], fl: 0, lk: [], cr: [], got: [], cg: [], cl: [...CLAW.rest, 0, -1], mv: {}, dyn: [], disc: [], gen: 0, sh: [], m: 0,
     up: UPK.map(() => 0), ob: 0, pg: [0, 0, 0], wp: 0, dk: 1, home: 0, pi: '', nv: '', cw: '', tl: '', tr: '', tu: [[0, 0], [0, 0]], ca: {}, blood: 0, boss: 0,
-    ev: [], es: 0, ack: {}, st: ST0(), nid: 1, uid: 1, own: SAVE.owner
+    ev: [], es: 0, ack: {}, st: ST0(), nid: 1, uid: 1, own: SAVE.owner, seed: SEED
   };
   applySave(S, readLocal()); genTreasures(S.gen); S.uid = 1 + S.cg.reduce((m, c) => Math.max(m, c[2] || 0), 0);
   return S;
@@ -172,11 +172,13 @@ export function hostStep(S, dt, crew) {
   const seal = UPG.pumps.vals[S.up[4]];
   // the bilge hose runs into an onboard pump tank: at sea it fills up, at an outpost it's emptied
   const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0]; if (S.pc === undefined || S.pc > pcap) S.pc = Math.min(S.pc ?? pcap, pcap);
+  // S.pc = seconds of suction left in the pump tank (each hose running uses a second per second)
   let vac = 0; for (const c of crew) if (c.p.vac) vac++;
   if (S.dk) S.pc = Math.min(pcap, S.pc + dt * pcap / 4);
-  let suck = Math.min(vac * .045 * dt, S.fl); if (!S.dk) { suck = Math.min(suck, S.pc); S.pc = Math.max(0, S.pc - suck); if (vac && S.pc <= 0 && !H.pcWarn) { H.pcWarn = 1; ev(S, 'pumpfull'); } }
-  if (S.pc > .05) H.pcWarn = 0;
-  S.pc = Math.round(S.pc * 1000) / 1000;
+  let suck = 0;
+  if (vac && S.fl > 0) { if (S.dk) suck = vac * .045 * dt; else if (S.pc > 0) { const use = Math.min(vac * dt, S.pc); S.pc -= use; suck = use * .045; if (S.pc <= 0 && !H.pcWarn) { H.pcWarn = 1; ev(S, 'pumpfull'); } } }
+  suck = Math.min(suck, S.fl); if (S.pc > .5) H.pcWarn = 0;
+  S.pc = Math.round(S.pc * 100) / 100;
   S.fl = clamp(S.fl + S.lk.length * .009 * seal * dt - suck, 0, 1);
   for (let i = S.lk.length - 1; i >= 0; i--) {
     const l = S.lk[i]; let rate = S.dk ? .5 : 0;

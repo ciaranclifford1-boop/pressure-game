@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, MEGA, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
+import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, MEGA, SEED, setSeed, newSeed, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
@@ -512,7 +512,7 @@ function updatePlayer(dt) {
       } else if (carrying) best = { type: 'drop' };
     }
     if (P.hose && P.mode !== 'walk') P.hose = false;
-    const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0], pleft = S.dk ? pcap : (S.pc ?? pcap);
+    const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0], pleft = S.dk ? pcap : (S.pc ?? pcap); // seconds
     if (P.hose && (!best || best.type === 'drop')) { P.vac = (held || mouseHeld) && S.fl > 0 && pleft > 0; interact = { key: isTouch ? 'USE' : 'Hold E', text: !S.dk && pleft <= 0 ? 'Pump tank is full — dock at an outpost to empty it' : S.fl > .005 ? (P.vac ? `Hoovering… ${Math.round(S.fl * 100)}%` : `Hoover the water · ${Math.round(S.fl * 100)}%`) : 'All dry — put the hose back at the reel', prog: 1 - S.fl }; best = null; if (Math.hypot(P.x + SUBI.hw - .55, P.z - 8.75) < 1.4 && act && !(held && S.fl > .005 && pleft > 0)) { P.hose = false; SFX.clack(); } }
     if (best) {
       if (best.type === 'leak') { interact = { key: 'E', text: held ? 'Patching…' : 'Hold to patch the leak', prog: best.prog }; if (held) { P.patch = best.id; patchSnd -= dt; if (patchSnd <= 0) { SFX.weld(); patchSnd = .09; } } }
@@ -929,7 +929,8 @@ function updateHUD(dt, t) {
 // ---------------- loop ----------------
 let last = performance.now(), lastW = null;
 function adopt(w) {
-  if (!w || w === lastW) return; lastW = w;
+  if (!w || w === lastW || regenBusy) return; lastW = w;
+  if (w.seed && w.seed !== SEED) { const ws = w.sub.slice(); regenWorld(w.seed, () => ws).then(() => { lastW = null; S._adopted = false; }); return; }
   const first = !S._adopted; S = Object.assign({}, w); S._adopted = true;
   if (!S.ev) S.ev = []; if (!S.st) S.st = newState().st; if (!S.ca) S.ca = {}; if (!S.dyn) S.dyn = [];
   if (first) { lastEv = S.es || 0; RS.x = S.sub[0]; RS.y = S.sub[1]; RS.z = S.sub[2]; RS.yaw = S.sub[3]; }
@@ -1005,7 +1006,7 @@ function renderSlots() {
 }
 $('slots').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.new !== undefined) { const i = +d.new; slots[i] = { v: 4, ts: Date.now(), code: newCode(), m: 0, up: [], ob: 0, st: {}, disc: [], gen: 0, got: [], cg: [], blood: 0, home: 0 }; writeSlot(i, slots[i]); renderSlots(); start(i); }
+  if (d.new !== undefined) { const i = +d.new; slots[i] = { v: 4, ts: Date.now(), seed: newSeed(), code: newCode(), m: 0, up: [], ob: 0, st: {}, disc: [], gen: 0, got: [], cg: [], blood: 0, home: 0 }; writeSlot(i, slots[i]); renderSlots(); start(i); }
   else if (d.play !== undefined) start(+d.play);
   else if (d.inv !== undefined) shareInvite(slots[+d.inv].code, m => $('lobbyNote').textContent = m);
   else if (d.del !== undefined) {
@@ -1018,8 +1019,22 @@ if (urlCrew) $('lobbyNote').textContent = `You’ve been invited to crew “${ur
 $('dive').onclick = () => { const c = crewCode(); if (!c) { $('lobbyNote').textContent = 'Enter a friend’s crew code — or press PLAY on one of your saves'; $('crewcode').focus(); return; } const mine = slots.findIndex(v => v && v.code === c); start(mine >= 0 ? mine : -1, c); };
 
 // slot >= 0: you captain that save (and host it whenever you're aboard). slot -1: you board a friend's sub as crew.
-function start(slot, guestCode) {
+// rebuild the ocean for a different expedition seed (behind a loading screen)
+let regenBusy = false;
+async function regenWorld(seed, spawnAt) {
+  if (regenBusy) return; regenBusy = true; $('genov').hidden = false; $('genmsg').textContent = 'Generating your ocean…';
+  await new Promise(r => setTimeout(r, 40));
+  setSeed(seed); W.reset(); seenSites.clear(); seenMega.clear(); revealed.clear(); discovered.clear(); for (const m of W_T.values()) scene.remove(m); W_T.clear(); shownGen = -1;
+  $('genmsg').textContent = 'Charting the seabed…'; await new Promise(r => setTimeout(r, 30)); buildMapBg();
+  $('genmsg').textContent = 'Raising wrecks and ruins…'; await new Promise(r => setTimeout(r, 30));
+  const at = spawnAt ? spawnAt() : [S.sub[0], S.sub[1], S.sub[2]]; const sp = new THREE.Vector3(at[0], at[1], at[2]); for (let i = 0; i < 30; i++) W.updateChunks(sp, 99); for (let i = 0; i < 12; i++) { W.updateSites(sp); W.updateHazards(sp, 0, 0); W.updateMega(sp); }
+  $('genov').hidden = true; regenBusy = false;
+}
+async function start(slot, guestCode) {
   initAudio(); SFX.dock();
+  if (!isTouch) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
+  const wantSeed = slot >= 0 ? (slots[slot].seed || 1) : SEED;
+  if (wantSeed !== SEED) { $('title').hidden = true; await regenWorld(wantSeed, () => { const d = (OUTPOSTS[slots[slot].home | 0] || OUTPOSTS[0]).dock; return [d.x, d.y, d.z]; }); }
   P.name = ($('callsign').value.trim() || 'Diver').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 12) || 'Diver';
   let code;
   if (slot >= 0) { SAVE.slot = slot; SAVE.key = slotKey(slot); S = newState(); applySave(S, slots[slot]); code = S.code = slots[slot].code; S.own = SAVE.owner; P.cap = 1; NET.cap = 1; }
@@ -1030,7 +1045,6 @@ function start(slot, guestCode) {
   P.x = .4; P.z = 1.6; P.yaw = 0; camLocal.set(P.x, 1.62, P.z); RS.x = S.sub[0]; RS.y = S.sub[1]; RS.z = S.sub[2]; RS.yaw = S.sub[3];
   banner(slot >= 0 ? `SAVE ${slot + 1} · ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name.toUpperCase()}` : `BOARDING CREW “${code}”`, 'WELCOME ABOARD');
   if (slot < 0) toast('Boarding as crew — progress belongs to the captain’s save', 'info');
-  if (!isTouch) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
   connect(code, () => { });
 }
 // ---------------- crew connection notices ----------------
@@ -1100,4 +1114,4 @@ function cloudTick(dt) {
 })();
 // debug handle (used for automated checks)
 window.__pressure = { get S() { return S; }, set S(v) { S = v; }, P, RS, NET, revealed, get playing() { return playing; }, SUB, camera };
-window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.HAZ = HAZARDS; window.__pressure.MEGA = MEGA; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;
+window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.HAZ = HAZARDS; window.__pressure.MEGA = MEGA; Object.defineProperty(window.__pressure, 'SEED', { get: () => SEED }); window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;

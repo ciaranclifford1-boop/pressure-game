@@ -25,6 +25,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #boot{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#0f5a78,#03121c 70%);z-index:50;transition:opacity .8s}
 #boot b{font:800 64px/1 'Barlow Condensed',sans-serif;letter-spacing:.02em}
 #boot small{display:block;margin-top:10px;color:#9fd3e6;text-align:center}
+#genov{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#0f5a78,#03121c 70%);z-index:45}#genov[hidden]{display:none}#genov b{font:800 64px/1 'Barlow Condensed',sans-serif}#genov small{display:block;margin-top:10px;color:#9fd3e6;text-align:center}
 #bootbar{width:220px;height:4px;background:rgba(255,255,255,.15);margin:14px auto 0;border-radius:2px;overflow:hidden}#bootbar i{display:block;height:100%;width:10%;background:var(--y);transition:width .3s}
 </style>
 <div id="boot"><div><b>PRESSURE</b><small id="bootmsg">Loading the engine…</small><div id="bootbar"><i id="bootfill"></i></div></div></div>
@@ -240,6 +241,7 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
 <div id="netov" class="ov" hidden><div class="panel" style="max-width:440px"><div class="phead"><h2 id="netT">You’ve left the crew</h2></div>
   <p id="netS" style="color:#cfe9f3;font-weight:500"></p>
   <button id="netRetry" class="pbtn main">RECONNECT</button><button id="netSolo" class="pbtn">KEEP PLAYING HERE</button><button id="netMenu" class="pbtn">BACK TO MENU</button></div></div>
+<div id="genov" hidden><div><b>PRESSURE</b><small id="genmsg">Generating your ocean…</small></div></div>
 <div id="pauseov" class="ov" hidden><div class="panel" style="max-width:420px"><div class="phead"><h2>Paused</h2></div>
   <div id="pCrew" style="color:#9fc6d6;font-weight:600;margin:-4px 0 14px"></div>
   <button id="pResume" class="pbtn main">RESUME</button>

@@ -286,6 +286,8 @@ export function buildWorld(scene) {
     }
   }
 
+  function buildOutposts() {
+    if (W.outpost) scene.remove(W.outpost); for (const h of W.habitats || []) scene.remove(h);
   // ---------- outpost ----------
   {
     const O = new THREE.Group(); O.position.set(OUTPOST.x, 0, OUTPOST.z); scene.add(O);
@@ -335,6 +337,8 @@ export function buildWorld(scene) {
     const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace; const sign = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), new THREE.MeshBasicMaterial({ map: st, color: new THREE.Color(1.8, 1.8, 1.8) })); sign.position.set(0, 16, 6); G.add(sign);
   }
 
+  }
+  buildOutposts();
   // ---------- landmarks ----------
   const at = (o, x, y, z, rx = 0, ry = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.set(rx, ry, rz); return o; };
   const mesh = (geo, mat) => new THREE.Mesh(geo, mat);
@@ -503,11 +507,24 @@ export function buildWorld(scene) {
       g.add(at(mesh(new THREE.CylinderGeometry(5, 7, 3, 12), std({ color: 0x0a0a10, metalness: .8, roughness: .3 })), 0, 1, 6));
     },
   };
-  for (const L of LANDMARKS) {
-    const g = new THREE.Group(); g.position.set(L.x, L.y, L.z); g.rotation.y = (L.id * 1.7) % 6.28;
-    if (L.kind === 'vents' || L.kind === 'crystals') g.rotation.y = 0;
-    B[L.kind](g); scene.add(g); W.landmarks.push(g); g.userData.L = L;
+  function buildLandmarks() {
+    for (const g of W.landmarks) scene.remove(g); W.landmarks.length = 0;
+    for (const L of LANDMARKS) {
+      const g = new THREE.Group(); g.position.set(L.x, L.y, L.z); g.rotation.y = (L.id * 1.7) % 6.28;
+      if (L.kind === 'vents' || L.kind === 'crystals') g.rotation.y = 0;
+      B[L.kind](g); scene.add(g); W.landmarks.push(g); g.userData.L = L;
+    }
   }
+  buildLandmarks();
+  // a new expedition seed: throw away everything generated and rebuild from the new world data
+  W.reset = () => {
+    const drop = g => { scene.remove(g); g.traverse(o => { if (o.geometry && !Object.values(G).includes(o.geometry)) o.geometry.dispose(); }); };
+    for (const g of W.chunks.values()) drop(g); W.chunks.clear();
+    for (const g of W.sites.values()) drop(g); W.sites.clear();
+    for (const g of W.mega.values()) drop(g); W.mega.clear();
+    for (const g of W.hz.values()) scene.remove(g); W.hz.clear();
+    buildOutposts(); buildLandmarks();
+  };
 
   // merge a built group's static meshes by material — hundreds of draw calls become a handful
   const ZV = new THREE.Vector3(), mtmp = new THREE.Matrix4();
