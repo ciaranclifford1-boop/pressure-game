@@ -21,7 +21,7 @@ export function fbm(x, y, o = 4) { let s = 0, a = 1, f = 1, n = 0; for (let i = 
 
 // ---------- World: a vast terraced pit — 15 levels, each a shelf, separated by cliff walls ----------
 export const LEVELS = [
-  { name: 'Sunlit Shallows', d: 40 }, { name: 'Coral Reach', d: 110 }, { name: 'Kelp Shelf', d: 200 }, { name: 'Kelp Deeps', d: 320 },
+  { name: 'Sunlit Shallows', d: 90 }, { name: 'Coral Reach', d: 160 }, { name: 'Kelp Shelf', d: 235 }, { name: 'Kelp Deeps', d: 320 },
   { name: 'Wreck Shelf', d: 470 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
   { name: 'Temple Steps', d: 1450 }, { name: 'Abyssal Plain', d: 1850 }, { name: 'Vent Fields', d: 2350 }, { name: 'Crystal Hollows', d: 3000 },
   { name: 'Hadal Ledge', d: 3900 }, { name: 'The Black Wall', d: 5200 }, { name: 'Challenger Deep', d: 10900 }];
@@ -32,7 +32,7 @@ const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3
 {
   let x = 0;
   LEVELS.forEach((L, i) => {
-    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 12;
+    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 75;
     L.prev = prev; L.x0 = x; L.cw = i ? clamp((L.d - prev) * 0.9, 120, 700) : 0; L.x1 = x + LEN[i]; x = L.x1;
   });
 }
@@ -48,7 +48,7 @@ export function levelAtX(x, z = 0) {
 // plateau depth of level i at fraction t (0 = just past the cliff, 1 = far edge)
 const plateau = (L, t) => L.d - (L.d - L.prev) * .2 * (1 - t);
 export function baseDepth(x, z = 0) {
-  if (x < 0) return Math.max(3, 12 + x * .03);
+  if (x < 0) return Math.max(20, LEVELS[0].prev + x * .1);
   const i = levelAtX(x, z), L = LEVELS[i]; const cx = x - (i ? cliffShift(z, i) : 0);
   const t = clamp((cx - L.x0) / (L.x1 - L.x0), 0, 1); let d = plateau(L, t);
   if (i && cx < L.x0 + L.cw) { const s = clamp((cx - L.x0) / L.cw, 0, 1); d = L.prev + (d - L.prev) * (s * s * (3 - 2 * s)); }
@@ -72,8 +72,11 @@ export function terrainH(x, z) {
     const i = levelAtX(x, z), L = LEVELS[i], range = Math.max(30, L.d - L.prev);
     const cx = x - (i ? cliffShift(z, i) : 0); const onPlat = i ? smooth(L.x0 + L.cw * .6, L.x0 + L.cw + 120, cx) : 1;
     // broad rolling hills and long ridges — always shallower than the level floor
-    const hills = (fbm(x * .0012 + i * 5.3, z * .0012, 4) * .5 + .5) * Math.min(110, range * .45 + 18);
-    const ridge = Math.pow(1 - Math.abs(noise(x * .0007 + 40, z * .0009)), 4) * Math.min(70, range * .3 + 10);
+    // keep plenty of open water: hills never rise more than ~35% of the way to the surface, and stay low around outposts
+    let od = 1e9; for (const o of OUTPOSTS) od = Math.min(od, Math.hypot(x - o.x, z - o.z));
+    const cap = Math.min(bd * .35, 110) * (.25 + .75 * smooth(250, 900, od));
+    const hills = (fbm(x * .0012 + i * 5.3, z * .0012, 4) * .5 + .5) * Math.min(cap, range * .45 + 18);
+    const ridge = Math.pow(1 - Math.abs(noise(x * .0007 + 40, z * .0009)), 4) * Math.min(cap * .6, range * .3 + 10);
     // trenches that cut down to the true floor depth
     const trench = Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8) * (bd - plateau(L, 0)) * .9;
     h += (hills + ridge) * onPlat * (1 - smooth(.3, 1, Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8))) + trench * 0;
