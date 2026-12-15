@@ -387,12 +387,12 @@ function handleEvents() {
       case 'roar': SFX.roar(CTYPES[a] === 'levi'); chargeT = tNow; break;
       case 'fire': SFX.fire(); break;
       case 'zap': SFX.zap(); spark(a[0], a[1], a[2]); break;
-      case 'kill': SFX.kill(); toast(`${CTYPE[CTYPES[a[0]]].name} destroyed  +${fmt$(a[1])}`, 'good'); break;
+      case 'kill': SFX.kill(); toast(`${CTYPE[CTYPES[a[0]]].name} killed — claw up the carcass (${fmt$(a[1])})`, 'good'); break;
       case 'grab': SFX.grab(); toast(`Grabbed: ${TTYPE[heldType(S, a)].name} — reel it in`, 'info'); break;
       case 'clack': SFX.clack(); if (a) toast('Nothing in the claw’s reach', 'bad'); break;
       case 'drop': SFX.clack(); toast('Treasure dropped!', 'bad'); break;
       case 'disc': { cloudDirty = 2; SFX.disc(); const L = LANDMARKS[a]; banner('DISCOVERED  ·  +' + fmt$(L.bonus), L.name.toUpperCase()); discovered.add(a); break; }
-      case 'loot': { SFX.loot(); toast(`Stowed: ${TTYPE[TKEYS[a[0]]].name}${TKEYS[a[0]] === 'trophy' ? '' : '  ·  ' + fmt$(a[1])}`, 'good'); break; }
+      case 'loot': { SFX.loot(); toast(`Stowed: ${a[2] ? CTYPE[CTYPES[a[2] - 1]].name + ' carcass' : TTYPE[TKEYS[a[0]]].name}${TKEYS[a[0]] === 'trophy' ? '' : '  ·  ' + fmt$(a[1])}`, 'good'); break; }
       case 'full': toast('No room in the storage hold — sell at the outpost or upgrade the hold', 'bad'); break;
       case 'dock': SFX.dock(); banner('DOCKED · walk aft through the airlock', (OUTPOSTS[a] || OUTPOSTS[0]).name.toUpperCase()); break;
       case 'undock': SFX.seat(); break;
@@ -731,7 +731,7 @@ function syncRender(dt, t) {
   {
     const live = new Set();
     for (const q of (S.dyn || [])) {
-      live.add(q[0]); let m = dynModels.get(q[0]); if (!m) { m = makeTreasure({ type: 'trophy', rot: 0, x: 0, y: 0, z: 0, id: q[0] }); m.userData.col.visible = true; scene.add(m); dynModels.set(q[0], m); }
+      live.add(q[0]); let m = dynModels.get(q[0]); if (!m) { const carc = !!q[4]; m = makeTreasure({ type: carc ? 'carcass' : 'trophy', rot: Math.random() * 6, x: 0, y: 0, z: 0, id: q[0] }); if (carc) { const C = CTYPE[CTYPES[q[4] - 1]]; m.scale.setScalar(Math.max(.45, C.r / 1.6)); m.userData.glow.scale.multiplyScalar(.4); } m.userData.col.visible = true; scene.add(m); dynModels.set(q[0], m); }
       const u = m.userData; u.inner.rotation.y += dt * .6; if (u.spin) u.spin.rotation.z += dt * 2; u.glow.material.opacity = .6 + Math.sin(t2 * 3) * .2;
       if (q[0] === held) { m.position.set(CLAWM.head.position.x, CLAWM.head.position.y - 1.9, CLAWM.head.position.z); u.col.visible = false; }
       else { const p = tpos(S, q[0]); m.position.set(p[0], p[1], p[2]); u.col.visible = true; }
@@ -813,8 +813,8 @@ function updateEnv(dt, t) {
   fogC.copy(FOG[i][1]).lerp(FOG[i + 1][1], clamp((d - FOG[i][0]) / (FOG[i + 1][0] - FOG[i][0]), 0, 1));
   scene.fog.color.copy(fogC); scene.fog.density = lerp(.0085, .0135, smooth(0, 2500, d));
   U.fogC.value.copy(fogC); U.fogD.value = scene.fog.density;
-  const sh = 1 - smooth(0, 280, d);
-  const dark = smooth(120, 2500, d); hemi.intensity = .75 * sh + .16 * (1 - dark) + .01; sun.intensity = 1.0 * (1 - smooth(0, 180, d));
+  const sh = 1 - smooth(0, 460, d);
+  const dark = smooth(300, 2800, d); hemi.intensity = .75 * sh + .16 * (1 - dark) + .01; sun.intensity = 1.0 * (1 - smooth(0, 180, d));
   scene.environmentIntensity = lerp(.02, .35, sh) * (1 - dark * .6);
   U.caus.value = 1 - smooth(20, 130, d); U.ray.value = 1 - smooth(8, 130, d); U.surf.value = 1 - smooth(40, 200, d);
   topC.copy(fogC).lerp(new THREE.Color(0x9fe8ff), .55 * sh); botC.copy(fogC).multiplyScalar(.35);
@@ -856,7 +856,7 @@ function updateHUD(dt, t) {
   };
   if (showMk) {
     if (!S.dk) { let bo = null, bd = 1e9; for (const o of OUTPOSTS) { const d = Math.hypot(RS.x - o.dock.x, RS.y - o.dock.y, RS.z - o.dock.z); if (d < bd) { bd = d; bo = o; } } if (bo) mk(bo.dock.x, bo.dock.y + 4, bo.dock.z, '#5fe3ff', bo.name.toUpperCase(), S.cg.length ? 'sell' : ''); }
-    for (const q of (S.dyn || [])) if (S.cl[4] !== q[0]) mk(q[2], terrainH(q[2], q[3]) + 2, q[3], '#ff3a3a', 'BOSS TROPHY', '');
+    for (const q of (S.dyn || [])) if (S.cl[4] !== q[0]) { if (q[4]) { if (Math.hypot(q[2] - RS.x, q[3] - RS.z) < 160) mk(q[2], terrainH(q[2], q[3]) + 2, q[3], '#ff8a6a', 'CARCASS', fmt$(q[5])); } else mk(q[2], terrainH(q[2], q[3]) + 2, q[3], '#ff3a3a', 'BOSS TROPHY', ''); }
     if (S.boss && !S.boss.wait) for (const c of S.cr) if (c[8] && c[6] !== 4) { mk(c[2], c[3], c[4], '#ff3a3a', '', ''); }
     if (S.wp) mk(S.wp[0], terrainH(S.wp[0], S.wp[1]) + 6, S.wp[1], '#ffffff', 'WAYPOINT');
     const list = []; const got = new Set(S.got);
@@ -867,7 +867,7 @@ function updateHUD(dt, t) {
   if (clawing && RS.clawW) {
     const hw = RS.clawW, got = new Set(S.got), list = [];
     for (const t of TREASURES) { if (got.has(t.id)) continue; if (Math.abs(t.x - hw.x) > 45 || Math.abs(t.z - hw.z) > 45) continue; const p = tpos(S, t.id); const d = Math.hypot(p[0] - hw.x, p[1] + .7 - hw.y, p[2] - hw.z); if (d < 45) list.push([d, t, p]); }
-    for (const q of (S.dyn || [])) { if (S.cl[4] === q[0]) continue; const p = tpos(S, q[0]); const d = Math.hypot(p[0] - hw.x, p[1] + .7 - hw.y, p[2] - hw.z); if (d < 45) list.push([d, { type: 'trophy', value: 0 }, p]); }
+    for (const q of (S.dyn || [])) { if (S.cl[4] === q[0]) continue; const p = tpos(S, q[0]); const d = Math.hypot(p[0] - hw.x, p[1] + .7 - hw.y, p[2] - hw.z); if (d < 45) list.push([d, { type: q[4] ? 'carcass' : 'trophy', value: q[5] || 0 }, p]); }
     list.sort((a, b) => a[0] - b[0]);
     list.slice(0, 4).forEach(([d, t, p], i) => { const inR = d < 3.8; tmpV.set(p[0], p[1] + 1.2, p[2]); const e = marker(mi++); tmpV.project(camera); if (tmpV.z > 1) { e.style.display = 'none'; return; } e.style.display = ''; e.style.left = ((tmpV.x + 1) / 2 * innerWidth) + 'px'; e.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px'; const c = inR ? '#4dff8f' : '#ffc21a'; e.style.color = c; const html = `${diamond(c)}<span>${inR ? 'IN REACH — GRAB' : TTYPE[t.type].name}</span><span style="color:#cfe9f3">${d.toFixed(1)} m · ${fmt$(t.value)} · ${TSIZE[t.type] || 1} sp</span>`; if (e._h !== html) { e.innerHTML = html; e._h = html; } });
   }
@@ -1078,4 +1078,4 @@ try {
 } catch (e) { bootMsg('Could not start: ' + e.message); throw e; }
 // debug handle (used for automated checks)
 window.__pressure = { get S() { return S; }, set S(v) { S = v; }, P, RS, NET, revealed, get playing() { return playing; }, SUB, camera };
-window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;
+window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;

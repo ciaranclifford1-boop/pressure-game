@@ -626,9 +626,10 @@ const toothM = () => std({ color: 0xe8e2d0, roughness: .4 });
 export function makeCreature(type) {
   const g = new THREE.Group(); const U = { type, parts: [], segs: null, tail: null, eyes: [] };
   g.userData = U;
-  if (type === 'shark' || type === 'piranha') {
+  const FISH = { shark: [0x2f4555, 0xc8d3d6, 1.25, .85, .95, 1, 1], piranha: [0x3a3f48, 0xd8402a, .38, .85, .95, 1, 1], barracuda: [0x4d5b66, 0xdfe6ea, .62, .5, .55, 1.35, .8], grouper: [0x5a4a32, 0xd0ae7c, .95, 1.2, 1.15, .85, 1.3], viperfish: [0x0d1216, 0x24384a, .72, .6, .7, 1.2, 1.4], gulper: [0x0d0910, 0x2e1a30, 1.5, 1.0, 1.05, 1.05, 2.0] };
+  if (FISH[type]) { const F = FISH[type];
     const prof = [[0, -3.4], [.3, -3.0], [.75, -1.9], [1.1, -.4], [1.15, .5], [1.0, 1.7], [.7, 2.6], [.2, 3.25], [0, 3.35]].map(([r, y]) => new THREE.Vector2(r, y));
-    const bg = new THREE.LatheGeometry(prof, 24); bg.rotateX(-Math.PI / 2); bg.scale(.85, .95, 1); if (type === 'piranha') vcolorize(bg, 0x3a3f48, 0xd8402a); else vcolorize(bg, 0x2f4555, 0xc8d3d6);
+    const bg = new THREE.LatheGeometry(prof, 24); bg.rotateX(-Math.PI / 2); bg.scale(F[3], F[4], F[5]); vcolorize(bg, F[0], F[1]);
     const skin = std({ vertexColors: true, roughness: .55, metalness: .1 }); g.add(new THREE.Mesh(bg, skin));
     const finM = std({ color: 0x2a3d4c, roughness: .6 });
     const dorsal = new THREE.Mesh(finGeo([[0, 0], [1.4, 0], [.2, 1.7]]), finM); dorsal.rotation.y = Math.PI / 2; dorsal.position.set(0, .85, .2); g.add(dorsal);
@@ -636,10 +637,11 @@ export function makeCreature(type) {
     const tail = new THREE.Group(); tail.position.z = 2.9; g.add(tail);
     tail.add(new THREE.Mesh(finGeo([[0, 0], [1.6, 1.9], [1.1, 0], [1.4, -1.3]]), finM)); tail.children[0].rotation.y = -Math.PI / 2; U.tail = tail;
     const jawM = std({ color: 0x5a1010, roughness: .7 });
-    const mouth = new THREE.Mesh(new THREE.SphereGeometry(.55, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), jawM); mouth.scale.set(1.1, .7, 1); mouth.position.set(0, -.35, -2.4); g.add(mouth);
-    const tth = new THREE.Mesh(teeth(14, .55, .5, .22, -.05, 0, Math.PI), toothM()); tth.position.set(0, -.25, -2.4); g.add(tth);
-    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, .4) })); e.position.set(s * .5, .15, -2.45); g.add(e); U.eyes.push(e); }
-    U.base = type === 'piranha' ? .38 : 1.25; g.scale.setScalar(U.base);
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(.55, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), jawM); mouth.scale.set(1.1 * F[6], .7 * F[6], 1); mouth.position.set(0, -.35, -2.4 * F[5]); g.add(mouth);
+    const tth = new THREE.Mesh(teeth(14, .55, .5, .22, -.05, 0, Math.PI), toothM()); tth.position.set(0, -.25, -2.4 * F[5]); tth.scale.setScalar(F[6]); g.add(tth);
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.2, .4) })); e.position.set(s * .5 * F[3], .15, -2.45 * F[5]); g.add(e); U.eyes.push(e); }
+    if (type === 'viperfish' || type === 'gulper') for (let k = 0; k < 8; k++) { const ph = new THREE.Mesh(new THREE.SphereGeometry(.07, 6, 4), new THREE.MeshBasicMaterial({ color: type === 'gulper' ? new THREE.Color(3, .6, 2.6) : new THREE.Color(.4, 2.4, 3.4) })); ph.position.set((k % 2 ? 1 : -1) * .55 * F[3], -.5, -1.6 + k * .45); g.add(ph); }
+    U.base = F[2]; g.scale.setScalar(U.base);
   } else if (type === 'angler') {
     const bg = new THREE.SphereGeometry(1.5, 28, 20); bg.scale(1.1, 1.0, 1.25);
     const pa = bg.attributes.position; for (let i = 0; i < pa.count; i++) { const z = pa.getZ(i); if (z < -0.6) pa.setY(i, pa.getY(i) * (1 + (z + .6) * .25)); }
@@ -720,6 +722,12 @@ export function makeTreasure(t) {
     add(cyl(.7, .9, .5, X.iron, 16), 0, .25, 0); add(new THREE.Mesh(new THREE.TorusGeometry(.75, .08, 8, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, .5, .4) })), 0, .55, 0, Math.PI / 2);
     for (let i = 0; i < 3; i++) add(new THREE.Mesh(new THREE.TorusGeometry(1.1 + i * .25, .04, 6, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, .6, .3) })), 0, 1.2 + i * .4, 0, Math.PI / 2 + i * .3, i);
     g.userData.spin = inner.children[inner.children.length - 1];
+  }
+  else if (ty === 'carcass') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(.9, 16, 10), std({ color: 0x8a8f94, roughness: .7 })); body.scale.set(.7, .55, 1.7); body.position.y = .55; body.rotation.z = Math.PI * .9; inner.add(body);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(.86, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: 0xe8d8d0, roughness: .6 })); belly.scale.set(.68, .5, 1.65); belly.position.y = .62; inner.add(belly);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(.6, .9, 4), std({ color: 0x6a7076, roughness: .7 })); tail.rotation.x = -Math.PI / 2; tail.scale.set(1, .2, 1); tail.position.set(0, .55, 1.9); inner.add(tail);
+    for (let k = 0; k < 3; k++) { const gash = new THREE.Mesh(new THREE.BoxGeometry(.08, .05, .5), std({ color: 0x8a1010, roughness: .5 })); gash.position.set(.45, .7 - k * .12, -.3 + k * .35); gash.rotation.y = .4; inner.add(gash); }
   }
   else { const h = add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 1), X.heart), 0, 2); g.userData.core = h; for (let i = 0; i < 3; i++) { const r = add(new THREE.Mesh(new THREE.TorusGeometry(2.2 + i * .5, .06, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, .5, 1.2) })), 0, 2, 0, Math.random() * 3, Math.random() * 3); g.userData['r' + i] = r; } }
   const glowC = TTYPE[ty].glow;

@@ -36,7 +36,7 @@ export const SEATKEY = { pilot: 'pi', nav: 'nv', claw: 'cw', tl: 'tl', tr: 'tr' 
 const DYN = 100000;
 
 // ---- treasure helpers (static treasure ids < DYN, boss trophies >= DYN) ----
-export function heldType(S, id) { if (id < 0) return null; if (id >= DYN) return 'trophy'; return TREASURES[id] ? TREASURES[id].type : null; }
+export function heldType(S, id) { if (id < 0) return null; if (id >= DYN) { const d = (S.dyn || []).find(q => q[0] === id); return d && d[4] ? 'carcass' : 'trophy'; } return TREASURES[id] ? TREASURES[id].type : null; }
 export function tpos(S, id) {
   if (id >= DYN) { const d = (S.dyn || []).find(q => q[0] === id); return d ? [d[2], terrainH(d[2], d[3]), d[3]] : [0, -9999, 0]; }
   const t = TREASURES[id]; const m = S.mv && S.mv[id]; if (m) return [m[0], terrainH(m[0], m[1]), m[1]]; return [t.x, t.y, t.z];
@@ -193,7 +193,7 @@ export function hostStep(S, dt, crew) {
     if (cl[4] >= 0 && Math.hypot(cl[0] - CLAW.rest[0], cl[1] - CLAW.rest[1], cl[2] - CLAW.rest[2]) < 1.7) {
       const id = cl[4], ty = heldType(S, id);
       if (holdUsed(S.cg) + (TSIZE[ty] || 1) <= cap) {
-        if (id >= DYN) { const q = S.dyn.find(d => d[0] === id); S.cg.push([TKEYS.indexOf('trophy'), 0, S.uid++, q ? q[1] : 0]); S.dyn = S.dyn.filter(d => d[0] !== id); ev(S, 'loot', [TKEYS.indexOf('trophy'), 0]); }
+        if (id >= DYN) { const q = S.dyn.find(d => d[0] === id); if (q && q[4]) { S.cg.push([TKEYS.indexOf('carcass'), q[5], S.uid++, 0, q[4]]); ev(S, 'loot', [TKEYS.indexOf('carcass'), q[5], q[4]]); } else { S.cg.push([TKEYS.indexOf('trophy'), 0, S.uid++, q ? q[1] : 0]); ev(S, 'loot', [TKEYS.indexOf('trophy'), 0]); } S.dyn = S.dyn.filter(d => d[0] !== id); }
         else { const v = TREASURES[id].value; S.cg.push([TKEYS.indexOf(ty), v, S.uid++]); if (ty === 'idol' || ty === 'mask') S.st.idols++; if (id === HEART) S.st.heart = 1; ev(S, 'loot', [TKEYS.indexOf(ty), v]); }
         S.st.sal++; cl[4] = -1; cl[3] = 0;
       } else if (H.fullT <= 0) { ev(S, 'full'); H.fullT = 6; }
@@ -284,15 +284,17 @@ export function hostStep(S, dt, crew) {
   // ---- creatures ----
   H.spawnT -= dt;
   const alive = S.cr.filter(c => c[6] !== 4 && !c[8]).length;
-  const maxC = depth < 90 ? 0 : Math.min(5, 1 + Math.floor(Math.log2(1 + depth / 300)));
+  const maxC = depth < 60 ? 0 : Math.min(6, 2 + Math.floor(Math.log2(1 + depth / 400)));
+  // carcasses rot away after a few minutes
+  if (S.dyn.length) S.dyn = S.dyn.filter(q => !q[4] || q[0] === S.cl[4] || S.t - q[6] < 300);
   if (H.spawnT <= 0 && alive < maxC && !S.dk && !S.boss) {
-    H.spawnT = 10 + Math.random() * 10;
+    H.spawnT = 6 + Math.random() * 8;
     const cand = CTYPES.map((k, i) => ({ k, i, C: CTYPE[k] })).filter(o => o.C.w > 0 && o.C.dmin <= depth + 15 && !(o.k === 'levi' && S.cr.some(c => c[1] === o.i)));
     if (cand.length) {
       let tw = cand.reduce((s, o) => s + o.C.w, 0), r = Math.random() * tw, pick = cand[0]; for (const o of cand) { r -= o.C.w; if (r <= 0) { pick = o; break; } }
       const a = Math.random() * Math.PI * 2, dist = 95 + Math.random() * 30; let sx = cx + Math.cos(a) * dist, sz = cz + Math.sin(a) * dist; let sy = clamp(cy + (Math.random() - .5) * 30, terrainH(sx, sz) + 6, -8);
       const id = nid(S); S.cr.push([id, pick.i, sx, sy, sz, 0, 0, 1, 0, 1]);
-      const hp = pick.C.hp * (1 + depth / 2000) * 2; H.ai.set(id, { vx: 0, vy: 0, vz: 0, mode: 0, t: 0, ang: Math.random() * 6, cw: Math.random() < .5 ? 1 : -1, hp, mhp: hp, dir: [Math.cos(a + 2), 0, Math.sin(a + 2)] });
+      const lvT = levelOf(depth); const hp = pick.C.hp * (1 + depth / 2000) * 2 * (1 + lvT * .12); H.ai.set(id, { vx: 0, vy: 0, vz: 0, mode: 0, t: 0, ang: Math.random() * 6, cw: Math.random() < .5 ? 1 : -1, hp, mhp: hp, dir: [Math.cos(a + 2), 0, Math.sin(a + 2)] });
     }
   }
   const subV = [fx * spd, vy, fz * spd];
@@ -315,7 +317,7 @@ export function hostStep(S, dt, crew) {
       if (a.segs) for (const q of a.segs.slice(0, 3)) { for (let s = -9; s <= 10; s += 3.8) best = Math.min(best, Math.hypot(cx - fx * s - q[0], cy - q[1], cz - fz * s - q[2])); }
       if (best < C.r * sc + 3.3) {
         if (swarm) { if (Math.random() < .35 + (S.boss ? S.boss.t * .02 : 0)) hullHit(S, 1, c[1]); else ev(S, 'nibble'); }
-        else hullHit(S, C.dmg + (boss ? 1 + Math.floor((S.boss ? S.boss.t : 0) / 4) : 0) + (depth > 3000 ? 1 : 0), c[1]);
+        else hullHit(S, C.dmg + (boss ? 1 + Math.floor((S.boss ? S.boss.t : 0) / 4) : 0) + (depth > 1500 ? 1 : 0) + (depth > 4000 ? 1 : 0), c[1]);
         a.mode = 3; a.t = swarm ? .8 + Math.random() : boss ? 1.6 : 3 + Math.random() * 2;
       } else if (a.t <= 0) { a.mode = 1; a.t = boss ? 1.5 + Math.random() * 2 : 4 + Math.random() * 3; }
     } else if (a.mode === 3) {
@@ -342,7 +344,13 @@ function hurtCreature(S, c, dmg, depth) {
   a.hp -= dmg; c[7] = Math.max(0, a.hp / (a.mhp || C.hp));
   if (a.hp <= 0) {
     a.mode = 4; a.t = 5; c[6] = 4; H.lastKill = [c[2], c[4]];
-    if (!c[8]) { const b = Math.round(C.bounty * (1 + depth / 3000) / 10) * 10; S.st.kills++; S.m += b; S.st.earned += b; ev(S, 'kill', [c[1], b]); }
+    if (!c[8]) {
+      const b = Math.round(C.bounty * (1 + depth / 3000) / 10) * 10; S.st.kills++;
+      // the body sinks to the seabed — claw it aboard and sell it at an outpost
+      S.dyn.push([DYN + nid(S), 0, Math.round(c[2] * 10) / 10, Math.round(c[4] * 10) / 10, c[1] + 1, b, Math.round(S.t)]);
+      const carc = S.dyn.filter(q => q[4] && q[0] !== S.cl[4]); if (carc.length > 14) S.dyn = S.dyn.filter(q => q !== carc[0]);
+      ev(S, 'kill', [c[1], b]);
+    }
   } else if (!a.boss && (a.mode === 2 || Math.random() < .5)) { a.mode = 3; a.t = 2.5; }
 }
 function bowFire(S, x, y, z, fx, fz) {

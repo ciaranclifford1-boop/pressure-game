@@ -135,9 +135,9 @@ export function buildWorld(scene) {
     const inst = (geoK, mat, n, d0, d1, maxSlope, fn, colors) => { const im = new THREE.InstancedMesh(G[geoK], mat, n); let k = 0; for (let i = 0; i < n * 1.6 && k < n; i++) { const s = spot(); if (s[3] < d0 || s[3] > d1 || s[4] > maxSlope) continue; if (Math.hypot(s[0] - OUTPOST.x, s[2] - OUTPOST.z) < 30) continue; if (fn(im, k, s) === false) continue; if (colors) im.setColorAt(k, colors[(R() * colors.length) | 0]); k++; } im.count = k; if (k) g.add(im); else im.dispose(); return im; };
     const cd = -terrainH(x0 + CS / 2, z0 + CS / 2); const zone = zoneOf(cd);
     inst('rock', MT.rock, 34, 0, 99999, 99, (im, k, s) => { const z = zoneOf(s[3]); const sz = 1 + Math.pow(R(), 3) * (8 + z * 3); place(im, k, s[0], s[1] - sz * .3, s[2], R() * 6, sz, sz * (.6 + R() * .6), sz * (.8 + R() * .5), R() * .4, R() * .4); }, rockPal[Math.min(5, zone)]);
-    inst('kelp', MT.kelp, 200, 30, 340, 3, (im, k, s) => { place(im, k, s[0], s[1] - .3, s[2], R() * 6.28, 1 + R() * .6, s[3] > 120 ? 14 + R() * 26 : 4 + R() * 12, 1); });
-    for (const gk of ['brain', 'tube', 'fan']) inst(gk, gk === 'fan' ? MT.fan : MT.coral, 40, 8, 230, 2.5, (im, k, s) => { const z = .6 + R() * 1.7; place(im, k, s[0], s[1] - .1, s[2], R() * 6, z, z * (gk === 'tube' ? 1.4 : 1), z); }, corPal);
-    inst('anem', MT.glow, 60, 420, 99999, 4, (im, k, s) => { place(im, k, s[0], s[1], s[2], R() * 6, .8 + R() * 1.8); }, glowPal);
+    inst('kelp', MT.kelp, 200, 150, 470, 3, (im, k, s) => { place(im, k, s[0], s[1] - .3, s[2], R() * 6.28, 1 + R() * .6, s[3] > 120 ? 14 + R() * 26 : 4 + R() * 12, 1); });
+    for (const gk of ['brain', 'tube', 'fan']) inst(gk, gk === 'fan' ? MT.fan : MT.coral, 40, 150, 400, 2.5, (im, k, s) => { const z = .6 + R() * 1.7; place(im, k, s[0], s[1] - .1, s[2], R() * 6, z, z * (gk === 'tube' ? 1.4 : 1), z); }, corPal);
+    inst('anem', MT.glow, 60, 480, 99999, 4, (im, k, s) => { place(im, k, s[0], s[1], s[2], R() * 6, .8 + R() * 1.8); }, glowPal);
     inst('barrel', MT.wood, 25, 440, 700, 3, (im, k, s) => { place(im, k, s[0], s[1] + .5, s[2], R() * 3, 1, 1, 1, R() * 2, R() * 2); });
     inst('box', MT.wood, 25, 440, 700, 3, (im, k, s) => { place(im, k, s[0], s[1] + .3, s[2], R() * 3, .3 + R() * .4, .2, 4 + R() * 6, R() * .3, R() * .3); });
     if (R() < .5) { const s = spot(); if (s[3] > 440 && s[3] < 700 && s[4] < 3) { const w = smallWreck(R); w.position.set(s[0], s[1] + 1.4, s[2]); w.rotation.set(0, R() * 6, (R() - .5) * .8); g.add(w); } }
@@ -487,7 +487,7 @@ export function buildWorld(scene) {
     for (const r of rays) { r.visible = depth < 130; if (!r.visible) continue; const u = r.userData; const x = cam.position.x + (((u.ox - cam.position.x) % 240) + 360) % 240 - 120; const z = cam.position.z + (((u.oz - cam.position.z) % 240) + 360) % 240 - 120; r.position.set(x, -65, z); r.rotation.y = Math.atan2(cam.position.x - x, cam.position.z - z); r.rotation.z = u.tilt; }
     const wrap = (o, c, size) => c + (((o - c) % size) + size * 1.5) % size - size / 2;
     // fish
-    const im = W.fishIM; im.visible = depth < 320; if (im.visible) {
+    const im = W.fishIM; im.visible = depth < 560; if (im.visible) {
       let i = 0;
       for (const s of W.schools) {
         const bx = wrap(s.ox, cam.position.x, 260), bz = wrap(s.oz, cam.position.z, 260); const gnd = terrainH(bx, bz);

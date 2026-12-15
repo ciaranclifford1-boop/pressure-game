@@ -21,8 +21,8 @@ export function fbm(x, y, o = 4) { let s = 0, a = 1, f = 1, n = 0; for (let i = 
 
 // ---------- World: a vast terraced pit — 15 levels, each a shelf, separated by cliff walls ----------
 export const LEVELS = [
-  { name: 'Sunlit Shallows', d: 90 }, { name: 'Coral Reach', d: 160 }, { name: 'Kelp Shelf', d: 235 }, { name: 'Kelp Deeps', d: 320 },
-  { name: 'Wreck Shelf', d: 470 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
+  { name: 'Blue Shelf', d: 250 }, { name: 'Coral Reach', d: 310 }, { name: 'Kelp Forest', d: 370 }, { name: 'Kelp Deeps', d: 425 },
+  { name: 'Wreck Shelf', d: 500 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
   { name: 'Temple Steps', d: 1450 }, { name: 'Abyssal Plain', d: 1850 }, { name: 'Vent Fields', d: 2350 }, { name: 'Crystal Hollows', d: 3000 },
   { name: 'Hadal Ledge', d: 3900 }, { name: 'The Black Wall', d: 5200 }, { name: 'Challenger Deep', d: 10900 }];
 // The ocean is a long rectangle: shallows on the far left (west), getting deeper level by level as you head right (east).
@@ -32,7 +32,7 @@ const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3
 {
   let x = 0;
   LEVELS.forEach((L, i) => {
-    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 75;
+    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 200;
     L.prev = prev; L.x0 = x; L.cw = i ? clamp((L.d - prev) * 0.9, 120, 700) : 0; L.x1 = x + LEN[i]; x = L.x1;
   });
 }
@@ -143,7 +143,7 @@ export const UPK = ['hull', 'eng', 'lights', 'cannon', 'pumps', 'cargo', 'claw',
 export const UPG = {
   hull: { name: 'Hull plating', desc: 'Survive the next level down — needs that level’s boss trophy', vals: LEVELS.map(L => L.d + 60), cost: LEVELS.slice(1).map((_, i) => Math.round(300 * Math.pow(1.75, i) / 10) * 10), fmt: v => v.toLocaleString('en-GB') + ' m', trophy: true },
   ballast: { name: 'Ballast tanks', desc: 'How fast you sink and rise', vals: [8, 16, 28, 45, 70], cost: [900, 5000, 22000, 90000], fmt: v => v + ' m/s' },
-  eng: { name: 'Engines', desc: 'Top speed', vals: [14, 20, 27, 35, 46], cost: [800, 4000, 18000, 70000], fmt: v => v + ' m/s' },
+  eng: { name: 'Engines', desc: 'Top speed', vals: [22, 29, 37, 47, 60], cost: [900, 4500, 20000, 75000], fmt: v => v + ' m/s' },
   trate: { name: 'Gun: fire rate', desc: 'Faster-cycling turret breeches', vals: [1.2, 1.9, 2.8, 4, 5.5], cost: [600, 3000, 14000, 55000], fmt: v => v + ' shots/s', gun: true },
   tdmg: { name: 'Gun: heavy rounds', desc: 'Damage per turret shot', vals: [1, 1.6, 2.5, 3.8, 5.5], cost: [700, 3500, 16000, 65000], fmt: v => v.toFixed(1) + '× damage', gun: true },
   tboom: { name: 'Gun: explosive rounds', desc: 'Shells burst and hurt everything nearby', vals: [0, 4, 7, 11], cost: [2500, 12000, 48000], fmt: v => v ? v + ' m blast' : 'none', gun: true },
@@ -171,9 +171,10 @@ export const TTYPE = {
   relic: { name: 'Alien relic', base: 48000, w: 1.8, glow: 0x5fffd2 },
   heart: { name: 'The Abyss Heart', base: 250000, w: 3, glow: 0xff3d6e },
   trophy: { name: 'Boss trophy', base: 0, w: 2, glow: 0xff3a3a },
+  carcass: { name: 'Carcass', base: 0, w: 1, glow: 0xff8a6a },
 };
 export const TKEYS = Object.keys(TTYPE);
-export const TSIZE = { crate: 1, amphora: 1, chest: 2, pearl: 2, safe: 2, bell: 2, idol: 2, mask: 1, head: 4, crystal: 2, fossil: 4, relic: 2, heart: 4, trophy: 2 };
+export const TSIZE = { crate: 1, amphora: 1, chest: 2, pearl: 2, safe: 2, bell: 2, idol: 2, mask: 1, head: 4, crystal: 2, fossil: 4, relic: 2, heart: 4, trophy: 2, carcass: 2 };
 export const holdUsed = cg => cg.reduce((s, c) => s + (TSIZE[TKEYS[c[0]]] || 1), 0);
 const ZT = [[['crate', 3], ['amphora', 2]], [['crate', 2], ['amphora', 3]], [['chest', 3], ['pearl', 2]], [['chest', 2], ['pearl', 3]], [['safe', 2], ['bell', 2], ['chest', 1]], [['safe', 3], ['bell', 2]],
   [['idol', 3], ['mask', 2]], [['idol', 2], ['mask', 2], ['head', 1]], [['mask', 2], ['head', 2]], [['crystal', 3], ['fossil', 1]], [['crystal', 2], ['fossil', 2]], [['crystal', 3], ['fossil', 2]], [['relic', 2], ['fossil', 1]], [['relic', 3]], [['relic', 1]]];
@@ -183,6 +184,10 @@ export const CTYPE = {
   angler: { name: 'Lanternmaw', hp: 9, speed: 12, r: 3.4, dmg: 2, bounty: 1800, dmin: 1100, w: 3 },
   levi: { name: 'Leviathan', hp: 30, speed: 17, r: 7, dmg: 3, bounty: 12000, dmin: 2600, w: 1 },
   piranha: { name: 'Piranha', hp: 2, speed: 18, r: 1.1, dmg: 1, bounty: 20, dmin: 99999, w: 0 },
+  barracuda: { name: 'Barracuda', hp: 2, speed: 17, r: 1.6, dmg: 1, bounty: 90, dmin: 0, w: 5, fish: 1 },
+  grouper: { name: 'Bruiser grouper', hp: 5, speed: 12, r: 2.4, dmg: 1, bounty: 260, dmin: 300, w: 4, fish: 1 },
+  viperfish: { name: 'Viperfish', hp: 7, speed: 19, r: 1.8, dmg: 2, bounty: 800, dmin: 900, w: 4, fish: 1 },
+  gulper: { name: 'Gulper', hp: 15, speed: 14, r: 3.2, dmg: 2, bounty: 2800, dmin: 2000, w: 3, fish: 1 },
 };
 export const CTYPES = Object.keys(CTYPE);
 // one boss guards the way to each level below the first; beat it to earn the trophy the hull upgrade needs
@@ -248,7 +253,7 @@ genTreasures(0);
 
 export const OBJ = [
   { t: 'Take the helm', h: 'Walk to the cockpit and sit in the pilot seat' },
-  { t: 'Dive to 30 m', h: 'Hold Shift (or ▼) to sink' },
+  { t: 'Dive to 240 m', h: 'Hold Shift (or ▼) to sink' },
   { t: 'Find treasure with sonar', h: 'Navigator seat → PING. Treasure is rare — search wide' },
   { t: 'Salvage a treasure with the claw', h: 'Claw seat (or G at the helm when solo): lower, grab, reel in' },
   { t: 'Sell it at the outpost', h: 'Dock, walk out the rear hatch, carry it to the trade counter' },
@@ -268,7 +273,7 @@ export const OBJ = [
 export function objDone(i, S, d) {
   const s = S.st, lv = levelOf(d);
   switch (i) {
-    case 0: return !!S.pi; case 1: return d >= 30; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
+    case 0: return !!S.pi; case 1: return d >= 240; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
     case 5: return (s.blood || 0) > 0; case 6: return (s.bosses || 0) > 0; case 7: return S.up[0] >= 1;
     case 8: return lv >= 2; case 9: return lv >= 3; case 10: return lv >= 6; case 11: return lv >= 9; case 12: return lv >= 12; case 13: return lv >= 14;
     case 14: return !!s.heart; case 15: return !!s.win;
