@@ -21,10 +21,10 @@ export function fbm(x, y, o = 4) { let s = 0, a = 1, f = 1, n = 0; for (let i = 
 
 // ---------- World: a vast terraced pit — 15 levels, each a shelf, separated by cliff walls ----------
 export const LEVELS = [
-  { name: 'Blue Shelf', d: 250 }, { name: 'Coral Reach', d: 310 }, { name: 'Kelp Forest', d: 370 }, { name: 'Kelp Deeps', d: 425 },
-  { name: 'Wreck Shelf', d: 500 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
-  { name: 'Temple Steps', d: 1450 }, { name: 'Abyssal Plain', d: 1850 }, { name: 'Vent Fields', d: 2350 }, { name: 'Crystal Hollows', d: 3000 },
-  { name: 'Hadal Ledge', d: 3900 }, { name: 'The Black Wall', d: 5200 }, { name: 'Challenger Deep', d: 10900 }];
+  { name: 'Blue Shelf', d: 150 }, { name: 'Coral Reach', d: 300 }, { name: 'Kelp Forest', d: 460 }, { name: 'Kelp Deeps', d: 640 },
+  { name: 'Wreck Shelf', d: 850 }, { name: 'Ship Graveyard', d: 1100 }, { name: 'Sunken Ruins', d: 1400 }, { name: 'Drowned City', d: 1750 },
+  { name: 'Temple Steps', d: 2150 }, { name: 'Abyssal Plain', d: 2600 }, { name: 'Vent Fields', d: 3100 }, { name: 'Crystal Hollows', d: 3700 },
+  { name: 'Hadal Ledge', d: 4400 }, { name: 'The Black Wall', d: 5600 }, { name: 'Challenger Deep', d: 10900 }];
 // The ocean is a long rectangle: shallows on the far left (west), getting deeper level by level as you head right (east).
 // Each level is a vast, rolling seabed several kilometres across, ending in a cliff down to the next.
 export const ZH = 3600; // half-width north–south
@@ -32,7 +32,7 @@ const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3
 {
   let x = 0;
   LEVELS.forEach((L, i) => {
-    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 200;
+    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 110;
     L.prev = prev; L.x0 = x; L.cw = i ? clamp((L.d - prev) * 0.9, 120, 700) : 0; L.x1 = x + LEN[i]; x = L.x1;
   });
 }
@@ -40,7 +40,7 @@ export const XL = LEVELS[LEVELS.length - 1].x1;
 export const WORLD = { x0: -500, x1: XL + 400, z0: -ZH - 400, z1: ZH + 400 };
 export const WR = Math.max(XL, ZH); // legacy
 // the cliff lines wiggle north–south so they never look ruled
-const cliffShift = (z, i) => fbm(z * .0011 + i * 7.13, i * 3.1, 3) * 220;
+export const cliffShift = (z, i) => fbm(z * .0011 + i * 7.13, i * 3.1, 3) * 220;
 export function levelAtX(x, z = 0) {
   for (let i = LEVELS.length - 1; i >= 0; i--) if (x - (i ? cliffShift(z, i) : 0) >= LEVELS[i].x0) return i;
   return 0;
@@ -62,7 +62,7 @@ export const atm = d => 1 + d / 10.06;
 // outposts on every third level, a little way past the cliff, in the middle of the channel
 export const OUTPOSTS = [0, 3, 6, 9, 12].map((lv, k) => {
   const L = LEVELS[lv]; const x = L.x0 + L.cw + (k ? 450 : 350), z = 0; const g = baseDepth(x, z + 30);
-  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x, z: z - 48, dock: { x, y: -g + 16, z, yaw: Math.PI } };
+  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x, z: z - 48, dock: { x, y: k ? -g + 16 : -9, z, yaw: Math.PI } };
 });
 export const OUTPOST = { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z };
 export const DOCK = OUTPOSTS[0].dock;
@@ -74,7 +74,7 @@ export function terrainH(x, z) {
     // broad rolling hills and long ridges — always shallower than the level floor
     // keep plenty of open water: hills never rise more than ~35% of the way to the surface, and stay low around outposts
     let od = 1e9; for (const o of OUTPOSTS) od = Math.min(od, Math.hypot(x - o.x, z - o.z));
-    const cap = Math.min(bd * .35, 110) * (.25 + .75 * smooth(250, 900, od));
+    const minD = i ? L.prev + range * .45 : 60; const cap = Math.max(0, Math.min(bd * .35, 110, bd - minD)) * (.25 + .75 * smooth(250, 900, od));
     const hills = (fbm(x * .0012 + i * 5.3, z * .0012, 4) * .5 + .5) * Math.min(cap, range * .45 + 18);
     const ridge = Math.pow(1 - Math.abs(noise(x * .0007 + 40, z * .0009)), 4) * Math.min(cap * .6, range * .3 + 10);
     // trenches that cut down to the true floor depth
@@ -86,7 +86,7 @@ export function terrainH(x, z) {
   h += (1 - Math.abs(noise(x * .025, z * .025))) * amp * .3 - amp * .15;
   h += Math.sin(h * .06) * Math.min(6, dep * .003);
   const az = Math.abs(z); if (az > ZH - 350) h += Math.pow(az - ZH + 350, 1.35) * .5;
-  for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
+  for (const o of OUTPOSTS) { if (!o.k) continue; const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
   return Math.min(h, -4);
 }
 
@@ -253,7 +253,7 @@ genTreasures(0);
 
 export const OBJ = [
   { t: 'Take the helm', h: 'Walk to the cockpit and sit in the pilot seat' },
-  { t: 'Dive to 240 m', h: 'Hold Shift (or ▼) to sink' },
+  { t: 'Dive to 100 m', h: 'Hold Shift (or ▼) to sink' },
   { t: 'Find treasure with sonar', h: 'Navigator seat → PING. Treasure is rare — search wide' },
   { t: 'Salvage a treasure with the claw', h: 'Claw seat (or G at the helm when solo): lower, grab, reel in' },
   { t: 'Sell it at the outpost', h: 'Dock, walk out the rear hatch, carry it to the trade counter' },
@@ -273,7 +273,7 @@ export const OBJ = [
 export function objDone(i, S, d) {
   const s = S.st, lv = levelOf(d);
   switch (i) {
-    case 0: return !!S.pi; case 1: return d >= 240; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
+    case 0: return !!S.pi; case 1: return d >= 100; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
     case 5: return (s.blood || 0) > 0; case 6: return (s.bosses || 0) > 0; case 7: return S.up[0] >= 1;
     case 8: return lv >= 2; case 9: return lv >= 3; case 10: return lv >= 6; case 11: return lv >= 9; case 12: return lv >= 12; case 13: return lv >= 14;
     case 14: return !!s.heart; case 15: return !!s.win;

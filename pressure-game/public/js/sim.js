@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
@@ -129,7 +129,8 @@ export function hostStep(S, dt, crew) {
     if (g + 2.3 - y > 3) { if (Math.abs(spd) > 6 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } x = px; z = pz; spd *= -.25; g = gAt(x, z); }
     const fl = g + 2.3;
     if (y < fl) { const pen = fl - y; y = fl; if ((pen > .35 && Math.abs(spd) > 5.5 || vy < -4.5) && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; spd *= .5; } if (vy < 0) vy = 0; }
-    y = Math.min(y, -6.5); x = clamp(x, WORLD.x0 + 150, WORLD.x1 - 150); z = clamp(z, WORLD.z0 + 150, WORLD.z1 - 150);
+    y = Math.min(y, -6.5); x = clamp(x, WORLD.x0 + 150, WORLD.x1 - 150);
+    { const nx = S.up[0] + 1; if (nx < LEVELS.length) { const bx = LEVELS[nx].x0 + cliffShift(z, nx) - 25; if (x > bx) { x = bx; spd *= .3; H.gateT = (H.gateT || 0) - dt; if (H.gateT <= 0) { H.gateT = 4; ev(S, 'gate', nx); } } } } z = clamp(z, WORLD.z0 + 150, WORLD.z1 - 150);
     for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - o.z); if (od < 18 && Math.abs(y - o.dock.y) < 60) { x = o.x + (x - o.x) / od * 18; z = o.z + (z - o.z) / od * 18; spd *= .5; } }
     if (H.undockT <= 0) for (const o of OUTPOSTS) {
       const D = o.dock;
