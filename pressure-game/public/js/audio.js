@@ -8,7 +8,7 @@ export function initAudio() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)(); A.ctx = ctx;
     comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
-    master = ctx.createGain(); master.gain.value = .8; master.connect(comp);
+    master = ctx.createGain(); master.gain.value = .8 * (A.vol ?? 1); master.connect(comp);
     // deep ambience: brown noise lowpassed + low drone
     const n = ctx.createBufferSource(); n.buffer = noiseBuf(ctx, 4); n.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; amb = ctx.createGain(); amb.gain.value = .35; n.connect(lp).connect(amb).connect(master); n.start();
     const o1 = ctx.createOscillator(); o1.frequency.value = 43; const o2 = ctx.createOscillator(); o2.frequency.value = 43.6; const dg = ctx.createGain(); dg.gain.value = .05; o1.connect(dg); o2.connect(dg); dg.connect(master); o1.start(); o2.start();
@@ -22,6 +22,7 @@ export function initAudio() {
     A.on = true;
   } catch (e) { A.ctx = null; }
 }
+export function setVolume(v) { A.vol = v; if (master) master.gain.value = .8 * v; }
 const t0 = () => A.ctx.currentTime;
 function tone(f, dur, { type = 'sine', vol = .3, f2 = null, delay = 0, attack = .01 } = {}) {
   if (!A.on) return; const ctx = A.ctx, t = t0() + delay; const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);

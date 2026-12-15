@@ -68,7 +68,7 @@ kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 
     </div>
     <div id="lobby"><span id="lobbyNote"></span></div>
     <button id="dive">BOARD AS CREW <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h12M12 5l7 7-7 7" stroke="#141414" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
-    <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>Esc</kbd> pause</span><span><kbd>G</kbd> claw (solo)</span><span><kbd>B</kbd> release boss blood</span><span><kbd>V</kbd> outside view</span></div>
+    <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>Esc</kbd> pause</span><span><kbd>G</kbd> claw (solo)</span><span><kbd>B</kbd> release boss blood</span><span><kbd>Space</kbd> jump</span></div>
     <div class="hint">Each expedition is a save with its own crew code. Hit Invite on it and send the link — friends board your sub and help you progress. Up to 4 crew: pilot, navigator, claw operator and two gunners.</div>
     <div class="rot">Turn your phone sideways to play</div>
   </div>
@@ -247,6 +247,7 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
   <button id="pResume" class="pbtn main">RESUME</button>
   <div class="prow"><label for="pSens">Mouse sensitivity <b id="pSensV"></b></label><input id="pSens" type="range" min="0.3" max="3" step="0.1"></div>
   <div class="prow"><label><input id="pInv" type="checkbox"> Invert mouse Y</label></div>
+  <div class="prow"><label for="pVol">Sound volume <b id="pVolV"></b></label><input id="pVol" type="range" min="0" max="1" step="0.05"></div>
   <button id="pInvite" class="pbtn">COPY INVITE LINK</button>
   <button id="pQuit" class="pbtn">SAVE &amp; EXIT TO MENU</button>
   <div id="pNote" style="color:#8fb5c4;font-size:13px;margin-top:10px"></div></div></div>

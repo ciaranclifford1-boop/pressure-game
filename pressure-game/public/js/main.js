@@ -11,7 +11,7 @@ import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
 import { initCloud, onUser, signIn, signOut, loadCloud, saveCloud, deleteCloud, CLOUD } from './cloud.js';
 import { NET, connect, publish, others, hostWorld, elect } from './net.js';
-import { initAudio, SFX, audioUpdate } from './audio.js';
+import { initAudio, SFX, audioUpdate, setVolume } from './audio.js';
 
 const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
@@ -78,7 +78,7 @@ const hoseHand = new THREE.Group(); hands.add(hoseHand); hoseHand.visible = fals
 // ---------------- state ----------------
 let S = newState();
 let playing = false, T0 = 0, tNow = 0;
-const P = { x: .4, z: 1.6, yaw: 0, pitch: 0, want: null, view: 'inside', bob: 0, stepT: 0, patch: -1, buy: [0, 0], fire: 0, ping: 0, wp: 0, name: 'Diver', color: CREW_COLORS[0], since: Date.now(), walk: 0, seatLook: 0, seatPitch: 0, orbit: 0, wantT: 0, shop: false, cm: false, grab: 0, ci: [0, 0, 0], ta: [0, 0], tf: false, tfc: 0, breath: 1, ko: 0, hose: false, vac: 0, take: 0, sell: 0, bb: 0, rel: 0, shopMode: 'ship' };
+const P = { x: .4, z: 1.6, yaw: 0, pitch: 0, want: null, view: 'inside', bob: 0, stepT: 0, patch: -1, buy: [0, 0], fire: 0, ping: 0, wp: 0, name: 'Diver', color: CREW_COLORS[0], since: Date.now(), walk: 0, seatLook: 0, seatPitch: 0, orbit: 0, wantT: 0, shop: false, cm: false, grab: 0, ci: [0, 0, 0], ta: [0, 0], tf: false, tfc: 0, breath: 1, ko: 0, hose: false, vac: 0, jy: 0, jv: 0, viewing: false, take: 0, sell: 0, bb: 0, rel: 0, shopMode: 'ship' };
 const RS = { x: S.sub[0], y: S.sub[1], z: S.sub[2], yaw: S.sub[3], fl: 0 }; // render-smoothed sub
 let seenMega = new Set(), seenSites = new Set(), discovered = new Set(), lastEv = 0, shake = 0, hurt = 0, flicker = 0, alarmT = 0, revealed = new Set(), pingAnim = -1, pingPos = [0, 0], blipT = -99, zoneShown = -1, chargeT = -99, lastBanner = 0;
 const cam = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), init: false };
@@ -89,7 +89,7 @@ let mouseHeld = false, mouseLocked = false, dragLook = false, lastMX = 0, lastMY
 const touch = { mx: 0, my: 0, stickId: null, lookId: null, lx: 0, ly: 0, act: false, actEdge: false, fire: false, up: false, dn: false };
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
-  if (!K[e.code]) { if (e.code === 'KeyE') ePressed = true; if (e.code === 'KeyV') toggleView(); if (e.code === 'KeyF') clickFire = true; if (e.code === 'KeyG') toggleClaw(); if (e.code === 'KeyB') releaseBlood(); if (e.code === 'Escape') { if (!closeOverlays()) togglePause(); } if (e.code === 'KeyM' && P.mode === 'nav') openMap(); }
+  if (!K[e.code]) { if (e.code === 'KeyE') ePressed = true; if (e.code === 'KeyF') clickFire = true; if (e.code === 'KeyG') toggleClaw(); if (e.code === 'KeyB') releaseBlood(); if (e.code === 'Escape') { if (!closeOverlays()) togglePause(); } if (e.code === 'KeyM' && P.mode === 'nav') openMap(); }
   K[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', e => { K[e.code] = false; });
@@ -112,7 +112,7 @@ addEventListener('mousemove', e => {
   if (!playing) return;
   let dx = 0, dy = 0;
   if (paused) return;
-  if (mouseLocked) { dx = e.movementX; dy = e.movementY; if (performance.now() - lockAt < 80) return; } else if (dragLook) { dx = e.clientX - lastMX; dy = e.clientY - lastMY; lastMX = e.clientX; lastMY = e.clientY; } else return;
+  if (mouseLocked) { dx = e.movementX; dy = e.movementY; if (performance.now() - lockAt < 80) return; } else if (dragLook) { dx = e.clientX - lastMX; dy = e.clientY - lastMY; lastMX = e.clientX; lastMY = e.clientY; } else if (!isTouch && !P.shop && $('mapov').hidden && $('winov').hidden && $('netov').hidden) { dx = e.movementX || 0; dy = e.movementY || 0; } else return;
   // browsers occasionally report a huge bogus jump with pointer lock — drop those
   if (Math.abs(dx) > 180 || Math.abs(dy) > 180) return;
   const k = .0022 * PREF.sens; look(dx * k, dy * k * (PREF.inv ? -1 : 1));
@@ -121,7 +121,7 @@ function look(dx, dy) {
   if (P.mode === 'gun') { P.ta[0] = clamp(P.ta[0] - dx * .85, -TURRET_YAW, TURRET_YAW); P.ta[1] = clamp(P.ta[1] - dy * .85, TURRET_PITCH[0], TURRET_PITCH[1]); return; }
   if (P.ko > 0) return;
   if (P.mode === 'claw' || (P.mode === 'pilot' && P.cm)) { P.orbit -= dx; P.seatPitch = clamp(P.seatPitch - dy, -.7, .9); return; }
-  if (P.mode === 'pilot') { if (P.view === 'chase') { P.orbit -= dx; P.seatPitch = clamp(P.seatPitch - dy, -.6, .5); } else { P.seatLook = clamp(P.seatLook - dx, -1.9, 1.9); P.seatPitch = clamp(P.seatPitch - dy, -.9, .7); } }
+  if (P.mode === 'pilot' || P.viewing) { P.orbit -= dx; P.seatPitch = clamp(P.seatPitch - dy, -.6, .5); }
   else if (P.mode === 'walk') { P.yaw -= dx; P.pitch = clamp(P.pitch - dy, -1.45, 1.45); }
 }
 // touch
@@ -143,13 +143,12 @@ if (isTouch) {
   addEventListener('touchend', endT); addEventListener('touchcancel', endT);
   const hold = (id, key) => { const b = $(id); b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); touch[key] = true; b.classList.add('pressed'); if (key === 'act') touch.actEdge = true; if (key === 'fire') clickFire = true; }, { passive: false }); const up = e => { touch[key] = false; b.classList.remove('pressed'); }; b.addEventListener('touchend', up); b.addEventListener('touchcancel', up); };
   hold('bAct', 'act'); hold('bFire', 'fire'); hold('bUp', 'up'); hold('bDn', 'dn');
-  $('bView').addEventListener('touchstart', e => { e.preventDefault(); toggleView(); }, { passive: false });
   $('bClaw').addEventListener('touchstart', e => { e.preventDefault(); toggleClaw(); }, { passive: false });
   $('bBlood').addEventListener('touchstart', e => { e.preventDefault(); releaseBlood(); }, { passive: false });
 }
 function toggleView() { if (P.mode === 'pilot' && !P.cm) { P.view = P.view === 'inside' ? 'chase' : 'inside'; P.orbit = 0; SFX.ui(); } }
 function releaseBlood() { if (P.mode !== 'pilot') return; P.rel++; }
-function toggleClaw() { if (P.mode === 'pilot') { if (!P.cm && crewList().length > 1) { toast('With crew aboard, the claw is worked from the claw seat', 'info'); return; } P.cm = !P.cm; P.orbit = 0; P.seatPitch = .2; SFX.ui(); if (P.cm) toast('Claw control — move, lower, grab. G to return', 'info'); } }
+function toggleClaw() { if (P.mode === 'pilot') { if (!P.cm && crewList().length > 1) { toast('With crew aboard, the claw is worked from the claw seat', 'info'); return; } P.cm = !P.cm; P.orbit = P.cm ? Math.PI / 2 : 0; P.seatPitch = P.cm ? .15 : 0; SFX.ui(); if (P.cm) toast('Claw control — move, lower, grab. G to return', 'info'); } }
 
 // ---------------- crew / ids ----------------
 const myId = () => NET.room ? NET.me : 'local';
@@ -161,7 +160,7 @@ function crewList() {
 }
 function myPresence() {
   const inp = P.mode === 'pilot' ? P.inp : [0, 0, 0];
-  return { n: P.name, since: P.since, x: +P.x.toFixed(2), z: +P.z.toFixed(2), yaw: +P.yaw.toFixed(2), want: P.want, in: inp, fire: P.fire, ping: P.ping, wp: P.wp, buy: P.buy, patch: P.patch, walk: +P.walk.toFixed(2), cm: P.mode === 'pilot' && P.cm ? 1 : 0, ci: P.ci, grab: P.grab, cap: P.cap ? 1 : 0, ta: [+P.ta[0].toFixed(3), +P.ta[1].toFixed(3)], tf: P.mode === 'gun' && P.tf ? 1 : 0, tfc: P.tfc, vac: P.vac ? 1 : 0, take: P.take, sell: P.sell, bb: P.bb, rel: P.rel };
+  return { n: P.name, since: P.since, x: +P.x.toFixed(2), z: +P.z.toFixed(2), yaw: +P.yaw.toFixed(2), want: P.want, in: inp, fire: P.fire, ping: P.ping, wp: P.wp, buy: P.buy, patch: P.patch, walk: +P.walk.toFixed(2), jy: +(P.jy || 0).toFixed(2), cm: P.mode === 'pilot' && P.cm ? 1 : 0, ci: P.ci, grab: P.grab, cap: P.cap ? 1 : 0, ta: [+P.ta[0].toFixed(3), +P.ta[1].toFixed(3)], tf: P.mode === 'gun' && P.tf ? 1 : 0, tfc: P.tfc, vac: P.vac ? 1 : 0, take: P.take, sell: P.sell, bb: P.bb, rel: P.rel };
 }
 P.inp = [0, 0, 0];
 
@@ -339,18 +338,20 @@ function renderShop() {
 $('shopList').addEventListener('click', e => { const bb = e.target.closest('button[data-bb]'); if (bb && !bb.disabled) { P.bb++; SFX.ui(); return; } const b = e.target.closest('button[data-k]'); if (!b || b.disabled) return; P.buy = [P.buy[0] + 1, +b.dataset.k]; SFX.ui(); });
 $('shopX').onclick = () => closeShop();
 function openShop(mode = 'ship') { P.shopMode = mode; P.shop = true; $('shop').hidden = false; renderShop(); releaseLock(); }
-function closeShop() { P.shop = false; $('shop').hidden = true; }
+function closeShop() { P.shop = false; $('shop').hidden = true; lockMouse(); }
 function closeOverlays() { if (paused) { togglePause(false); return true; } if (P.shop) { closeShop(); return true; } if (P.mode === 'nav') { standUp(); return true; } if (!$('winov').hidden) { $('winov').hidden = true; return true; } return false; }
 // ---------------- pause menu + settings ----------------
 let paused = false;
-const PREF = Object.assign({ sens: 1, inv: false }, (() => { try { return JSON.parse(localStorage.getItem('pressure-controls') || '{}'); } catch (e) { return {}; } })());
+const PREF = Object.assign({ sens: 1, inv: false, vol: 1 }, (() => { try { return JSON.parse(localStorage.getItem('pressure-controls') || '{}'); } catch (e) { return {}; } })());
 function savePref() { try { localStorage.setItem('pressure-controls', JSON.stringify(PREF)); } catch (e) { } }
 function togglePause(on = !paused) {
   if (!playing) return; paused = on; $('pauseov').hidden = !on;
-  if (on) { for (const k in K) K[k] = false; mouseHeld = false; P.tf = false; $('pSens').value = PREF.sens; $('pSensV').textContent = PREF.sens.toFixed(1) + '×'; $('pInv').checked = PREF.inv; $('pCrew').textContent = NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard` : 'Solo'; $('pNote').textContent = crewList().length > 1 ? 'Your crew can still play while you’re paused.' : 'Game paused.'; quietUnlock = performance.now() + 400; releaseLock(); }
+  if (on) { for (const k in K) K[k] = false; mouseHeld = false; P.tf = false; $('pSens').value = PREF.sens; $('pSensV').textContent = PREF.sens.toFixed(1) + '×'; $('pInv').checked = PREF.inv; $('pVol').value = PREF.vol ?? 1; $('pVolV').textContent = Math.round((PREF.vol ?? 1) * 100) + '%'; $('pCrew').textContent = NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard` : 'Solo'; $('pNote').textContent = crewList().length > 1 ? 'Your crew can still play while you’re paused.' : 'Game paused.'; quietUnlock = performance.now() + 400; releaseLock(); }
   else lockMouse();
 }
 $('pResume').onclick = () => togglePause(false);
+$('pVol').oninput = () => { PREF.vol = +$('pVol').value; $('pVolV').textContent = Math.round(PREF.vol * 100) + '%'; setVolume(PREF.vol); savePref(); };
+setVolume(PREF.vol ?? 1);
 $('pSens').oninput = () => { PREF.sens = +$('pSens').value; $('pSensV').textContent = PREF.sens.toFixed(1) + '×'; savePref(); };
 $('pInv').onchange = () => { PREF.inv = $('pInv').checked; savePref(); };
 $('pInvite').onclick = () => shareInvite(NET.code || crewCode(), m => $('pNote').textContent = m);
@@ -447,6 +448,9 @@ function updatePlayer(dt) {
   if (P.want && P.mode === 'walk' && tNow - P.wantT > 1.2) { const holder = S[SEATKEY[P.want]]; if (holder && holder !== id) { toast('That seat is taken', 'bad'); P.want = null; if (!$('mapov').hidden) $('mapov').hidden = true; } }
   if (prevMode === 'nav' && P.mode !== 'nav') $('mapov').hidden = true;
   if (P.mode === 'nav' && prevMode !== 'nav') openMap();
+  if (P.mode === 'claw' && prevMode !== 'claw') { P.orbit = Math.PI / 2; P.seatPitch = .15; }
+  if (P.mode === 'pilot' && prevMode !== 'pilot') { P.orbit = 0; P.seatPitch = 0; }
+  if (P.mode !== 'walk') P.viewing = false;
   const act = ePressed || touch.actEdge; const held = K.KeyE || touch.act; ePressed = false; touch.actEdge = false;
   let mx = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0) + touch.mx;
   let my = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0) - touch.my;
@@ -479,8 +483,14 @@ function updatePlayer(dt) {
     P.x = SEAT.pilot.x; P.z = SEAT.pilot.z;
   } else if (P.mode === 'nav') {
     P.inp = [0, 0, 0]; if (act) standUp(); P.x = SEAT.nav.x; P.z = SEAT.nav.z;
+  } else if (P.viewing) {
+    P.inp = [0, 0, 0]; if (act) { P.viewing = false; SFX.ui(); }
+    interact = { key: 'E', text: 'Viewscreen · drag/mouse to look around · E to step away' };
   } else {
     P.inp = [0, 0, 0];
+    // jumping
+    if ((K.Space || touch.up) && P.jy <= 0 && !P.jumpHeld) { P.jv = 4.4; P.jumpHeld = true; } if (!K.Space && !touch.up) P.jumpHeld = false;
+    if (P.jy > 0 || P.jv > 0) { P.jy += P.jv * dt; P.jv -= 13 * dt; if (P.jy <= 0) { P.jy = 0; P.jv = 0; SFX.step(); } }
     const sp = 3.3 * (1 - RS.fl * .5) * (K.ShiftLeft ? 1.35 : 1);
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
     const l = Math.hypot(mx, my); const nx = l > 1 ? mx / l : mx, ny = l > 1 ? my / l : my;
@@ -500,6 +510,7 @@ function updatePlayer(dt) {
       // seats: whichever cockpit seat you're closest to, from any side
       const dP = Math.hypot(P.x - SEAT.pilot.x, P.z - SEAT.pilot.z), dN = Math.hypot(P.x - SEAT.nav.x, P.z - SEAT.nav.z);
       if (Math.min(dP, dN) < 1.5) best = { type: dP <= dN ? 'pilot' : 'nav' };
+      else if (near(HOLO.x, HOLO.z, 1.25) && Math.hypot(P.x - HOLO.x, P.z - HOLO.z) < Math.hypot(P.x - SEAT.claw.x + .4, P.z - SEAT.claw.z)) best = { type: 'view' };
       else if (near(SEAT.claw.x - .4, SEAT.claw.z, 1.2)) best = { type: 'claw' };
       else if (near(-SUBI.hw + .45, TURRETS[0].pos[2], 1.0)) best = { type: 'gun', seat: 'tl' };
       else if (near(SUBI.hw - .45, TURRETS[1].pos[2], 1.0)) best = { type: 'gun', seat: 'tr' };
@@ -522,6 +533,7 @@ function updatePlayer(dt) {
       else if (best.type === 'take') { const it = S.cg.find(q => q[2] === best.uid); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: `Pick up ${TTYPE[ty].name}${ty === 'trophy' ? '' : ' · ' + fmt$(it ? it[1] : 0)}` }; if (act) { P.take = best.uid; P.takeT = tNow; SFX.grab(); } }
       else if (best.type === 'drop') { const it = S.cg.find(q => q[2] === S.ca[id]); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: ty === 'trophy' ? 'Carrying a trophy — the Shipwright uses it from the hold · E put back' : `Carrying ${TTYPE[ty].name} — take it to the TRADE pad · E put back` }; if (act) { P.take = 0; SFX.clack(); } }
       else if (best.type === 'sell') { const it = S.cg.find(q => q[2] === S.ca[id]); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: ty === 'trophy' ? 'Trophies can’t be sold — Shipwright uses them for the hull' : `Sell ${TTYPE[ty].name} for ${fmt$(it ? it[1] : 0)}` }; if (act) P.sell++; }
+      else if (best.type === 'view') { interact = { key: 'E', text: 'Viewscreen · watch outside, like the pilot' }; if (act) { P.viewing = true; P.orbit = 0; P.seatPitch = 0; SFX.ui(); } }
       else if (best.type === 'hose') { interact = { key: 'E', text: S.fl > .01 ? `Grab the bilge hose — water ${Math.round(S.fl * 100)}% · pump tank ${Math.round(pleft / pcap * 100)}%` : 'Bilge hose · the sub is dry' }; if (act) { P.hose = true; SFX.grab(); toast('Hold E or click to hoover up the water', 'info'); } }
       else if (best.type === 'ship') { interact = { key: 'E', text: 'Shipwright · upgrade the sub' }; if (act) openShop('ship'); }
       else if (best.type === 'bait') { interact = { key: 'E', text: `Bait counter · boss blood (${S.blood || 0} aboard)` }; if (act) openShop('bait'); }
@@ -668,7 +680,7 @@ function syncRender(dt, t) {
     { const cty = carriedType(c.id) || ''; let co = carryOthers.get(c.id); if (!co || co.key !== cty) { if (co) a.m.remove(co.m); const m = new THREE.Group(); if (cty) { const mt = miniTreasure(cty, .5); m.add(mt); } m.position.set(0, 1.15, -.45); a.m.add(m); carryOthers.set(c.id, { key: cty, m }); } }
     if (!a.init) { a.x = tx; a.z = tz; a.yaw = ty; a.init = true; }
     a.x = damp(a.x, tx, 12, dt); a.z = damp(a.z, tz, 12, dt); a.yaw += angDiff(a.yaw, ty) * Math.min(1, dt * 12);
-    a.m.position.set(a.x, gi >= 0 ? .55 : seated ? .05 : 0, a.z); a.m.rotation.y = a.yaw; poseDiver(a.m, { walk: seated ? 0 : +p.walk || 0, seated: !!seated, patch: p.patch >= 0, dt, t });
+    a.m.position.set(a.x, gi >= 0 ? .55 : seated ? .05 : (+p.jy || 0), a.z); a.m.rotation.y = a.yaw; poseDiver(a.m, { walk: seated ? 0 : +p.walk || 0, seated: !!seated, patch: p.patch >= 0, dt, t });
   });
   for (const [id, a] of avatars) if (!seen.has(id)) { I.remove(a.m); avatars.delete(id); carryOthers.delete(id); }
   // creatures
@@ -761,14 +773,19 @@ function updateCamera(dt, t) {
   }
   if (window.__camOv) { camera.position.copy(window.__camOv.p); camera.lookAt(window.__camOv.l); camera.fov = 70; camera.updateProjectionMatrix(); return; }
   const m = SUB.group.matrixWorld;
-  hands.visible = playing && P.mode === 'walk' && !P.shop; hands.userData.wr.visible = !P.hose; hoseHand.visible = !!P.hose; if (P.hose) hoseHand.rotation.z = P.vac ? Math.sin(t * 30) * .03 : 0;
+  hands.visible = playing && P.mode === 'walk' && !P.shop && !P.viewing; hands.userData.wr.visible = !P.hose; hoseHand.visible = !!P.hose; if (P.hose) hoseHand.rotation.z = P.vac ? Math.sin(t * 30) * .03 : 0;
   if (!playing) {
     const cx = RS.x + Math.sin(t * .07) * 34, cz = RS.z + Math.cos(t * .07) * 34 + 6, cy = RS.y + 5 + Math.sin(t * .11) * 3;
     camera.position.set(cx, cy, cz); camera.lookAt(RS.x, RS.y + 1.5, RS.z); camera.fov = 60; camera.updateProjectionMatrix(); return;
   }
   if (P.mode === 'claw' || (P.mode === 'pilot' && P.cm)) {
-    const hw = CLAWM.head.position; const yaw = RS.yaw + P.orbit; const dist = 10 - P.seatPitch * 4, h = 3.5 + P.seatPitch * 7;
-    let tx = hw.x + Math.sin(yaw) * dist, tz = hw.z + Math.cos(yaw) * dist, ty = hw.y + h; ty = Math.min(Math.max(ty, terrainH(tx, tz) + 1.5), -1.5);
+    const hw = CLAWM.head.position; const yaw = RS.yaw + P.orbit; const dist = 15 - P.seatPitch * 5, h = 2.5 + P.seatPitch * 8;
+    let tx = hw.x + Math.sin(yaw) * dist, tz = hw.z + Math.cos(yaw) * dist, ty = hw.y + h;
+    { // keep the camera outside the hull
+      const dx = tx - RS.x, dz = tz - RS.z, c = Math.cos(RS.yaw), s = Math.sin(RS.yaw); let lx = dx * c - dz * s; const lz = dx * s + dz * c, ly = ty - RS.y - 1.5;
+      if (Math.abs(lx) < 5 && Math.abs(ly) < 4.5 && lz > -12 && lz < 13) { lx = (lx < 0 ? -1 : 1) * 5; tx = RS.x + lx * c + lz * s; tz = RS.z - lx * s + lz * c; }
+    }
+    ty = Math.min(Math.max(ty, terrainH(tx, tz) + 1.5), -1.5);
     if (!cam.init || chasePos.distanceTo(tmpV.set(tx, ty, tz)) > 60) chasePos.set(tx, ty, tz);
     chasePos.x = damp(chasePos.x, tx, 6, dt); chasePos.y = damp(chasePos.y, ty, 6, dt); chasePos.z = damp(chasePos.z, tz, 6, dt);
     camera.position.copy(chasePos).add(tmpV.set((Math.random() - .5) * shake * .3, (Math.random() - .5) * shake * .3, 0)); camera.lookAt(hw.x, hw.y - 1.4, hw.z);
@@ -782,7 +799,7 @@ function updateCamera(dt, t) {
     camera.lookAt(tmpV.copy(base).addScaledVector(dir, 40));
     camera.fov = damp(camera.fov, 70, 4, dt); camera.updateProjectionMatrix(); cam.init = false; return;
   }
-  if (P.mode === 'pilot' && P.view === 'chase') {
+  if (P.mode === 'pilot' || P.viewing) {
     const yaw = RS.yaw + P.orbit + (S.dk ? 2.5 : 0); const dist = 26, h = 7 + P.seatPitch * -12;
     let tx = RS.x + Math.sin(yaw) * dist, tz = RS.z + Math.cos(yaw) * dist; let ty = RS.y + h;
     ty = Math.max(ty, terrainH(tx, tz) + 4, terrainH(tx + 5, tz) + 4, terrainH(tx - 5, tz) + 4, terrainH(tx, tz + 5) + 4, terrainH(tx, tz - 5) + 4);
@@ -797,7 +814,7 @@ function updateCamera(dt, t) {
   if (P.mode === 'pilot') { tx = SEAT.pilot.x; ty = 1.3; tz = SEAT.pilot.z - .05; tyaw = P.seatLook; tpitch = P.seatPitch; P.seatLook = damp(P.seatLook, 0, (mouseLocked || touch.lookId !== null) ? 0 : .4, dt); }
   else if (P.mode === 'nav') { tx = SEAT.nav.x; ty = 1.3; tz = SEAT.nav.z - .05; tyaw = -.3; tpitch = -.25; }
   else if (P.mode === 'claw') { tx = SEAT.claw.x; ty = 1.3; tz = SEAT.claw.z; tyaw = -Math.PI / 2; tpitch = -.2; }
-  else { tx = P.x; ty = 1.62 + Math.sin(P.bob) * .035 * Math.min(1, P.walk); tz = P.z; tyaw = P.yaw; tpitch = P.pitch; }
+  else { tx = P.x; ty = 1.62 + (P.jy || 0) + Math.sin(P.bob) * .035 * Math.min(1, P.walk) * (P.jy > 0 ? 0 : 1); tz = P.z; tyaw = P.yaw; tpitch = P.pitch; }
   const kk = 1 - Math.exp(-12 * dt);
   camLocal.x += (tx - camLocal.x) * kk; camLocal.y += (ty - camLocal.y) * kk; camLocal.z += (tz - camLocal.z) * kk;
   camYaw += angDiff(camYaw, tyaw) * Math.min(1, P.mode === 'walk' ? 1 : kk); camPitch += (tpitch - camPitch) * (P.mode === 'walk' ? 1 : kk);
@@ -830,11 +847,11 @@ function updateEnv(dt, t) {
   bloom.strength = lerp(.6, 1.0, smooth(100, 2000, d));
   U.sub.value.set(RS.x, RS.y, RS.z); U.subI.value = smooth(50, 600, -RS.y) * (.25 + (S.up[2] || 0) * .16);
   { const dk = smooth(60, 700, d); SUB.belly.intensity = 1300 * dk * (.8 + S.up[2] * .15); SUB.belly.visible = dk > .01; }
-  const camIn = playing && (P.mode === 'walk' || P.mode === 'nav' || (P.mode === 'pilot' && P.view !== 'chase' && !P.cm)); SUB.coneMat.uniforms.uI.value = (.03 + smooth(25, 220, d) * 1.1) * (.8 + S.up[2] * .12) * (camIn ? .1 : 1);
+  const camIn = playing && !P.viewing && (P.mode === 'walk' || P.mode === 'nav'); SUB.coneMat.uniforms.uI.value = (.03 + smooth(25, 220, d) * 1.1) * (.8 + S.up[2] * .12) * (camIn ? .1 : 1);
   W.update(t, dt, camera, d); W.updateChunks(camera.position, 1);
   grade.uniforms.uT.value = t;
   hurt = Math.max(0, hurt - dt * 1.2); grade.uniforms.uHurt.value = hurt + (S.lk.length ? .15 + .1 * Math.sin(t * 6) : 0) * (playing ? 1 : 0);
-  const camLY = playing && P.mode !== 'chase' ? camLocal.y : 99; const under = playing && !CINE.on && P.mode !== 'gun' && !(P.mode === 'pilot' && P.view === 'chase') && camLY < RS.fl * 2.7 ? 1 : 0;
+  const camLY = playing && P.mode !== 'chase' ? camLocal.y : 99; const under = playing && !CINE.on && P.mode !== 'gun' && !(P.mode === 'pilot' || P.viewing) && camLY < RS.fl * 2.7 ? 1 : 0;
   grade.uniforms.uUnder.value = damp(grade.uniforms.uUnder.value, under, 6, dt); $('water').style.opacity = grade.uniforms.uUnder.value;
 }
 
@@ -880,7 +897,7 @@ function updateHUD(dt, t) {
     list.slice(0, 4).forEach(([d, t, p], i) => { const inR = d < 3.8; tmpV.set(p[0], p[1] + 1.2, p[2]); const e = marker(mi++); tmpV.project(camera); if (tmpV.z > 1) { e.style.display = 'none'; return; } e.style.display = ''; e.style.left = ((tmpV.x + 1) / 2 * innerWidth) + 'px'; e.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px'; const c = inR ? '#4dff8f' : '#ffc21a'; e.style.color = c; const html = `${diamond(c)}<span>${inR ? 'IN REACH — GRAB' : TTYPE[t.type].name}</span><span style="color:#cfe9f3">${d.toFixed(1)} m · ${fmt$(t.value)} · ${TSIZE[t.type] || 1} sp</span>`; if (e._h !== html) { e.innerHTML = html; e._h = html; } });
   }
   for (let i = mi; i < markerPool.length; i++) markerPool[i].style.display = 'none';
-  $('cross').className = P.mode === 'gun' ? 'gun' : P.mode === 'pilot' && P.view === 'inside' && !clawing ? 'aim' : ''; $('cross').style.display = P.mode === 'nav' ? 'none' : '';
+  $('cross').className = P.mode === 'gun' ? 'gun' : ''; $('cross').style.display = P.mode === 'nav' || P.mode === 'pilot' || P.viewing || clawing ? 'none' : '';
   // prompt
   const pr = $('prompt');
   if (interact && !P.shop) { pr.hidden = false; $('pk').textContent = isTouch ? 'USE' : interact.key; $('pt').textContent = interact.text; $('pfill').style.width = interact.prog !== undefined ? (interact.prog * 100) + '%' : '0'; } else pr.hidden = true;
@@ -913,16 +930,16 @@ function updateHUD(dt, t) {
   let pi = '';
   const clawing2 = P.mode === 'claw' || (P.mode === 'pilot' && P.cm);
   if (clawing2) { const cable = UPG.claw.vals[S.up[6]], out = Math.max(0, CLAW.rest[1] - S.cl[1]); const h = S.cl[4]; pi = `Cable ${out.toFixed(0)} / ${cable} m · ${h >= 0 ? 'Holding ' + TTYPE[TREASURES[h].type].name + ' (' + (TSIZE[TREASURES[h].type] || 1) + ' space' + ((TSIZE[TREASURES[h].type] || 1) > 1 ? 's' : '') + ')' + ' — reel up to stow' : (isTouch ? '▼ lower · ▲ raise · GRAB' : 'Shift lower · Space raise · Click grab')}`; }
-  else if (P.mode === 'pilot') pi = S.dk ? 'Docked · throttle to depart' : `${Math.abs(S.sub[4]).toFixed(1)} m/s · ${S.sub[6] < -.5 ? '↓' : S.sub[6] > .5 ? '↑' : ''}${Math.abs(S.sub[6]).toFixed(0)} m/s · ${isTouch ? 'VIEW' : 'V'} outside${crewList().length > 1 ? '' : ` · ${isTouch ? 'CLAW' : 'G'} claw`}${S.blood ? ` · ${isTouch ? 'BLOOD' : 'B'} blood ×${S.blood}` : ''}`;
+  else if (P.mode === 'pilot') pi = S.dk ? 'Docked · throttle to depart' : `${Math.abs(S.sub[4]).toFixed(1)} m/s · ${S.sub[6] < -.5 ? '↓' : S.sub[6] > .5 ? '↑' : ''}${Math.abs(S.sub[6]).toFixed(0)} m/s${crewList().length > 1 ? '' : ` · ${isTouch ? 'CLAW' : 'G'} claw`}${S.blood ? ` · ${isTouch ? 'BLOOD' : 'B'} blood ×${S.blood}` : ''}`;
   else if (P.mode === 'gun') pi = `${SEAT_NAME[P.gunSeat]} · turret L${S.up[8] + 1} · ${isTouch ? 'stick aims · FIRE' : 'mouse aims · hold click / F to fire'}`;
   else if (S.dk) pi = `Docked at ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name} · walk aft to trade`;
   $('pilotInfo').textContent = pi;
   $('netchip').textContent = NET.status === 'reconnecting' ? 'Reconnecting…' : NET.status === 'offline' ? 'Disconnected' : NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard${NET.host ? ' · host' : ''}` : NET.status === 'connecting' ? 'Connecting…' : 'Solo';
   const seatedCtl = P.mode === 'pilot' || P.mode === 'claw';
   $('bBlood').style.visibility = P.mode === 'pilot' && S.blood > 0 && !S.dk ? 'visible' : 'hidden';
-  $('bView').style.visibility = P.mode === 'pilot' && !clawing2 ? 'visible' : 'hidden'; $('bFire').style.visibility = seatedCtl || P.mode === 'gun' ? 'visible' : 'hidden'; $('bFire').textContent = clawing2 ? 'GRAB' : 'FIRE';
+  $('bView').style.visibility = 'hidden'; $('bFire').style.visibility = seatedCtl || P.mode === 'gun' ? 'visible' : 'hidden'; $('bFire').textContent = clawing2 ? 'GRAB' : 'FIRE';
   $('bClaw').style.visibility = P.mode === 'pilot' && crewList().length <= 1 ? 'visible' : 'hidden'; $('bClaw').textContent = P.cm ? 'HELM' : 'CLAW';
-  $('bUp').style.visibility = $('bDn').style.visibility = seatedCtl ? 'visible' : 'hidden';
+  $('bUp').style.visibility = seatedCtl || P.mode === 'walk' ? 'visible' : 'hidden'; $('bDn').style.visibility = seatedCtl ? 'visible' : 'hidden';
   if (P.shop) $('shopMoney').textContent = fmt$(S.m);
 }
 
