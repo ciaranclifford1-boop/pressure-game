@@ -3,26 +3,45 @@
 export const NET = { room: null, me: 'local', host: true, hostId: 'local', peers: [], since: Date.now(), status: 'solo', code: '', cap: 0 };
 
 // When hosted on our own server: a WebSocket relay that offers the same calls as the artifact room.
+// If the connection drops it reconnects by itself (same crew code), and tells the game what's happening.
 function wsRoom(code) {
   return new Promise((resolve, reject) => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}/ws?room=${encodeURIComponent(code)}`);
-    let me = null, mine = {}; const peers = new Map(), hs = [], errs = [];
+    let ws = null, me = null, mine = {}, tries = 0, opened = false, dead = false; const peers = new Map(), hs = [], errs = [];
     const emit = () => { const arr = [...peers.values()].map(p => ({ peer: p.peer, presence: p.presence, isMe: p.peer === me, sameTab: p.peer === me, kind: 'viewer', guest: false })); for (const h of hs) h({ peers: arr, joined: [], left: [], updated: [] }); };
     const api = {
-      presence: async patch => { mine = { ...mine }; for (const k in patch) { if (patch[k] === null) delete mine[k]; else mine[k] = patch[k]; } if (me) peers.set(me, { peer: me, presence: mine }); if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'p', presence: patch })); emit(); },
+      status: 'connecting', onStatus: null,
+      presence: async patch => { mine = { ...mine }; for (const k in patch) { if (patch[k] === null) delete mine[k]; else mine[k] = patch[k]; } if (me) peers.set(me, { peer: me, presence: mine }); if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ t: 'p', presence: patch })); } catch (e) { } } emit(); },
       onPeers: (h, err) => { hs.push(h); if (err) errs.push(err); setTimeout(emit, 0); return () => { }; },
       peers: () => [...peers.values()],
+      close: () => { dead = true; try { ws.close(); } catch (e) { } },
     };
-    ws.onmessage = e => {
-      let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.t === 'hello') { me = m.id; for (const p of m.peers) peers.set(p.id, { peer: p.id, presence: p.presence }); peers.set(me, { peer: me, presence: mine }); emit(); resolve(api); }
-      else if (m.t === 'p') { peers.set(m.id, { peer: m.id, presence: m.presence }); emit(); }
-      else if (m.t === 'leave') { peers.delete(m.id); emit(); }
+    const setStatus = st => { api.status = st; if (api.onStatus) api.onStatus(st); };
+    const open = () => {
+      ws = new WebSocket(`${proto}://${location.host}/ws?room=${encodeURIComponent(code)}`);
+      let gotHello = false;
+      ws.onmessage = e => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m.t === 'hello') {
+          gotHello = true; tries = 0; me = m.id; peers.clear(); for (const p of m.peers) peers.set(p.id, { peer: p.id, presence: p.presence }); peers.set(me, { peer: me, presence: mine });
+          // re-send everything we had, so the crew sees us straight away
+          try { ws.send(JSON.stringify({ t: 'p', presence: mine })); } catch (er) { }
+          emit(); if (!opened) { opened = true; resolve(api); } setStatus('online');
+        } else if (m.t === 'p') { peers.set(m.id, { peer: m.id, presence: m.presence }); emit(); }
+        else if (m.t === 'leave') { peers.delete(m.id); emit(); }
+      };
+      ws.onclose = ev => {
+        if (dead) return;
+        if (!opened && tries === 0 && !gotHello) { /* first attempt failed: keep trying in the background */ }
+        if (ev && ev.code === 1013) { setStatus('full'); for (const f of errs) f({ code: 'full' }); if (!opened) reject(new Error('full')); return; }
+        // drop everyone else so we don't act on stale state, then retry with backoff
+        tries++; if (tries > 12) { setStatus('offline'); for (const f of errs) f({ code: 'upstream_error', message: 'closed' }); if (!opened) reject(new Error('ws')); return; }
+        setStatus('reconnecting'); for (const k of [...peers.keys()]) if (k !== me) peers.delete(k); emit(); setTimeout(open, Math.min(8000, 600 * Math.pow(1.6, tries)));
+      };
+      ws.onerror = () => { };
     };
-    ws.onerror = () => reject(new Error('ws'));
-    ws.onclose = () => { for (const f of errs) f({ code: 'upstream_error', message: 'closed' }); };
-    setTimeout(() => { if (!me) { try { ws.close(); } catch (e) { } reject(new Error('timeout')); } }, 8000);
+    open();
+    setTimeout(() => { if (!opened) { dead = true; try { ws.close(); } catch (e) { } reject(new Error('timeout')); } }, 15000);
   });
 }
 
@@ -35,8 +54,16 @@ export async function connect(code, onChange) {
     else if (location.protocol.startsWith('http')) room = await wsRoom(code);
     if (!room) { NET.status = 'solo'; onChange && onChange(); return false; }
     NET.room = room;
-    room.onPeers(ch => { NET.peers = ch.peers; const me = ch.peers.find(p => p.sameTab); if (me) NET.me = me.peer; elect(); NET.status = 'online'; onChange && onChange(); },
-      e => { NET.room = null; NET.status = 'solo'; NET.host = true; NET.hostId = NET.me; onChange && onChange(); });
+    if ('onStatus' in room) room.onStatus = st => { NET.status = st; if (NET.onStatus) NET.onStatus(st); };
+    room.onPeers(ch => {
+      const before = new Map(NET.peers.filter(p => !p.sameTab && p.presence && p.presence.p).map(p => [p.peer, p.presence.p.n || 'Crew']));
+      NET.peers = ch.peers; const me = ch.peers.find(p => p.sameTab); if (me) NET.me = me.peer; elect();
+      if (NET.status !== 'reconnecting') NET.status = 'online';
+      const now = new Map(ch.peers.filter(p => !p.sameTab && p.presence && p.presence.p).map(p => [p.peer, p.presence.p.n || 'Crew']));
+      if (NET.onCrew && NET.status === 'online') { for (const [id, n] of now) if (!before.has(id)) NET.onCrew('join', n, id); for (const [id, n] of before) if (!now.has(id)) NET.onCrew('leave', n, id); }
+      onChange && onChange();
+    },
+      e => { NET.room = null; NET.status = e && e.code === 'full' ? 'full' : 'offline'; NET.host = true; NET.hostId = NET.me; if (NET.onStatus) NET.onStatus(NET.status); onChange && onChange(); });
     return true;
   } catch (e) { NET.room = null; NET.status = 'solo'; onChange && onChange(); return false; }
 }

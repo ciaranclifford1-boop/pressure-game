@@ -236,6 +236,9 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
 <div id="shop" class="ov" hidden><div class="panel" role="dialog" aria-label="Upgrades"><div class="phead"><h2 id="shopTitle">Shipwright</h2><span class="money" id="shopMoney"></span><button class="x" id="shopX" aria-label="Close">✕</button></div><div id="shopList"></div></div></div>
 <div id="mapov" class="ov" hidden><div class="panel"><canvas id="mapc" width="1400" height="700"></canvas><div id="mapside"><h2 style="font:800 28px/1 'Barlow Condensed',sans-serif;color:var(--g);margin:0">Sonar chart</h2><p style="font-size:13px;color:#9fc6d6;font-weight:500;margin:0">Ping to reveal treasure, creatures and landmarks within 550 m. Tap the chart to set a waypoint.</p><button class="bigbtn" id="pingBtn">PING</button><button class="bigbtn" id="wpClear">Clear waypoint</button><button class="bigbtn" id="mapClose">Leave station</button><div class="legend"><span><i style="background:#ffc21a"></i>Treasure</span><span><i style="background:#ff4b4b"></i>Creature</span><span><i style="background:#5fe3ff"></i>Outpost</span><span><i style="background:#fff"></i>Waypoint</span></div></div></div></div>
 <div id="fade"><div><b id="fadeT">THE SEA TOOK HER</b><small id="fadeS">Cargo lost. The crew was pulled back to the outpost.</small></div></div>
+<div id="netov" class="ov" hidden><div class="panel" style="max-width:440px"><div class="phead"><h2 id="netT">You’ve left the crew</h2></div>
+  <p id="netS" style="color:#cfe9f3;font-weight:500"></p>
+  <button id="netRetry" class="pbtn main">RECONNECT</button><button id="netSolo" class="pbtn">KEEP PLAYING HERE</button><button id="netMenu" class="pbtn">BACK TO MENU</button></div></div>
 <div id="pauseov" class="ov" hidden><div class="panel" style="max-width:420px"><div class="phead"><h2>Paused</h2></div>
   <div id="pCrew" style="color:#9fc6d6;font-weight:600;margin:-4px 0 14px"></div>
   <button id="pResume" class="pbtn main">RESUME</button>

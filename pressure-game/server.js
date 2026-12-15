@@ -22,7 +22,7 @@ const server = http.createServer((req, res) => {
 
 // Each crew code is a room. Every player publishes their "presence" (position, seat, inputs);
 // the host player's presence also carries the world state. The server just relays it.
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2 * 1024 * 1024, perMessageDeflate: false });
 const rooms = new Map();
 let nextId = 1;
 

@@ -887,6 +887,7 @@ function updateHUD(dt, t) {
   if (S.pr > 0 && depth > rating) al.push([`HULL FAILING ${Math.round(S.pr * 100)}% — ascend now!`, '']); else if (S.pr > .05) al.push([`Hull stress recovering · ${Math.round(S.pr * 100)}%`, 'warn']);
   if (S.cr.some(c => c[6] === 2) || tNow - chargeT < 3) al.push(['Creature detected!', '']);
   if (S.fl > .5) al.push(['Flooding ' + Math.round(S.fl * 100) + '%', '']);
+  if (NET.status === 'reconnecting') al.push([NET.cap ? 'Connection lost — reconnecting your crew…' : 'Connection to the captain lost — reconnecting…', 'warn']);
   if (depth > rating * .85 && depth <= rating) al.push(['Hull stress ' + Math.round(depth / rating * 100) + '%', 'warn']);
   if (holdUsed(S.cg) >= UPG.cargo.vals[S.up[5]]) al.push(['Storage hold full — return to sell', 'warn']);
   if (S.boss && !S.boss.wait) al.push([`Boss: ${S.boss.n} — man the guns!`, '']);
@@ -906,7 +907,7 @@ function updateHUD(dt, t) {
   else if (P.mode === 'gun') pi = `${SEAT_NAME[P.gunSeat]} · turret L${S.up[8] + 1} · ${isTouch ? 'stick aims · FIRE' : 'mouse aims · hold click / F to fire'}`;
   else if (S.dk) pi = `Docked at ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name} · walk aft to trade`;
   $('pilotInfo').textContent = pi;
-  $('netchip').textContent = NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard${NET.host ? ' · host' : ''}` : NET.status === 'connecting' ? 'Connecting…' : 'Solo';
+  $('netchip').textContent = NET.status === 'reconnecting' ? 'Reconnecting…' : NET.status === 'offline' ? 'Disconnected' : NET.status === 'online' ? `Crew “${NET.code}” · ${crewList().length} aboard${NET.host ? ' · host' : ''}` : NET.status === 'connecting' ? 'Connecting…' : 'Solo';
   const seatedCtl = P.mode === 'pilot' || P.mode === 'claw';
   $('bBlood').style.visibility = P.mode === 'pilot' && S.blood > 0 && !S.dk ? 'visible' : 'hidden';
   $('bView').style.visibility = P.mode === 'pilot' && !clawing2 ? 'visible' : 'hidden'; $('bFire').style.visibility = seatedCtl || P.mode === 'gun' ? 'visible' : 'hidden'; $('bFire').textContent = clawing2 ? 'GRAB' : 'FIRE';
@@ -931,7 +932,7 @@ function frame(now) {
     elect();
     if (NET.host) {
       if (!wasHost) { hostReset(); } wasHost = true;
-      if (!(paused && crewList().length <= 1)) hostStep(S, dt, crewList());
+      if (!(paused && crewList().length <= 1) && (NET.status !== 'reconnecting' || NET.cap)) hostStep(S, dt, crewList());
     } else { wasHost = false; adopt(hostWorld()); }
     handleEvents(); if (!(paused && crewList().length <= 1)) updatePlayer(dt); updateBreath(dt);
     if (NET.room) {
@@ -1022,6 +1023,27 @@ function start(slot, guestCode) {
   if (!isTouch) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
   connect(code, () => { });
 }
+// ---------------- crew connection notices ----------------
+const pendingLeave = new Map(), knownCrew = new Set();
+NET.onCrew = (kind, name) => {
+  name = String(name).slice(0, 12);
+  if (kind === 'leave') { if (pendingLeave.has(name)) return; pendingLeave.set(name, setTimeout(() => { pendingLeave.delete(name); knownCrew.delete(name); toast(`${name} left the crew`, 'bad'); SFX.deny(); }, 4000)); }
+  else { if (pendingLeave.has(name)) { clearTimeout(pendingLeave.get(name)); pendingLeave.delete(name); } if (knownCrew.has(name)) return; knownCrew.add(name); toast(`${name} joined the crew`, 'good'); SFX.ui(); }
+};
+let wasDropped = false;
+NET.onStatus = st => {
+  if (!playing) return;
+  if (st === 'reconnecting') { if (!wasDropped) { wasDropped = true; toast('Connection lost — reconnecting…', 'bad'); } }
+  else if (st === 'online') { if (wasDropped) { wasDropped = false; toast(`Reconnected to crew “${NET.code}”`, 'good'); $('netov').hidden = true; } }
+  else if (st === 'offline' || st === 'full') {
+    wasDropped = false; $('netT').textContent = st === 'full' ? 'That crew is full' : 'You’ve left the crew';
+    $('netS').textContent = st === 'full' ? `Crew “${NET.code}” already has the maximum number of players.` : NET.cap ? `Your connection to crew “${NET.code}” was lost. Your friends can’t see you until you reconnect.` : `Your connection to crew “${NET.code}” was lost, so you’re no longer in the captain’s sub. Progress here won’t be saved.`;
+    $('netov').hidden = false; releaseLock();
+  }
+};
+$('netRetry').onclick = async () => { $('netS').textContent = 'Reconnecting…'; const ok = await connect(NET.code, () => { }); if (ok) { $('netov').hidden = true; toast(`Back with crew “${NET.code}”`, 'good'); } else $('netS').textContent = 'Still can’t reach the crew — check your internet and try again.'; };
+$('netSolo').onclick = () => { $('netov').hidden = true; };
+$('netMenu').onclick = async () => { if (playing) { saveState(S); await cloudSaveNow(); } location.href = location.pathname; };
 // ---------------- Google sign-in + cloud saves ----------------
 let cloudT = 30, cloudDirty = -1, prefsName = !!saved.n;
 function setNote() { $('saveNote').textContent = CLOUD.user ? 'Your saves sync to your Google account.' : CLOUD.enabled ? 'Not signed in — saves only live on this device.' : ''; }
