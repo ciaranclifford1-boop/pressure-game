@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WR } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
@@ -28,7 +28,7 @@ export function newState() {
 export function saveState(S) { if (SAVE.slot < 0 || (S.own && S.own !== SAVE.owner)) return; try { localStorage.setItem(SAVE.key, JSON.stringify(saveData(S))); } catch (e) { } }
 export function wipeSave() { try { localStorage.removeItem(SAVE.key); } catch (e) { } }
 
-const H = { ai: new Map(), spawnT: 6, crushT: 4, shotCd: 0, tcd: [0, 0], scrapeCd: 0, undockT: 0, pingCd: 0, fullT: 0, saveT: 0, bossT: 0, lastKill: null };
+const H = { overT: 0, ai: new Map(), spawnT: 6, crushT: 4, shotCd: 0, tcd: [0, 0], scrapeCd: 0, undockT: 0, pingCd: 0, fullT: 0, saveT: 0, bossT: 0, lastKill: null };
 export function hostReset() { H.ai.clear(); }
 function ev(S, k, a = 0) { S.es++; S.ev.push([S.es, k, a]); if (S.ev.length > 10) S.ev.shift(); }
 const nid = S => S.nid++;
@@ -64,8 +64,9 @@ function dropHeld(S) {
 }
 function doPing(S) { S.pg = [S.pg[0] + 1, Math.round(S.sub[0]), Math.round(S.sub[2])]; ev(S, 'ping'); }
 function endBoss(S, why) { if (!S.boss) return; for (const c of S.cr) if (c[8]) { const a = H.ai.get(c[0]); if (a) { a.mode = 3; a.t = 2; a.leave = 1; } } S.boss = 0; H.bossT = 0; ev(S, 'bossgone', why); }
-function lose(S) {
-  ev(S, 'lost', S.cg.length); endBoss(S, 'lost'); S.cg = []; S.ca = {}; S.m = Math.floor(S.m * .85);
+function lose(S, why = 'flood') {
+  S.imp = 0; S.pr = 0; H.overT = 0;
+  ev(S, 'lost', why); endBoss(S, 'lost'); S.cg = []; S.ca = {}; S.m = Math.floor(S.m * .85);
   const d = OUTPOSTS[S.home || 0].dock; S.sub = [d.x, d.y, d.z, d.yaw, 0, 0, 0]; S.fl = 0; S.lk = []; S.cr = []; H.ai.clear(); S.sh = []; S.cl = [...CLAW.rest, 0, -1]; S.dk = (S.home || 0) + 1; H.undockT = 4;
 }
 function maybeRestock(S) {
@@ -85,6 +86,8 @@ function spawnBoss(S, tier, cx, cy, cz) {
 
 export function hostStep(S, dt, crew) {
   S.t += dt; dt = Math.min(dt, .05);
+  // the hull has failed: everyone watches the implosion, then the crew wakes up back at the outpost
+  if (S.imp) { if (S.t - S.imp > 7.5) lose(S, 'crush'); return; }
   const ids = new Set(crew.map(c => c.id)); const solo = crew.length <= 1;
   if (!S.ack) S.ack = {}; if (!S.cl) S.cl = [...CLAW.rest, 0, -1]; if (!S.mv) S.mv = {}; if (!S.disc) S.disc = []; if (!S.dyn) S.dyn = []; if (!S.ca) S.ca = {}; if (!S.tu) S.tu = [[0, 0], [0, 0]];
   // ---- seats ----
@@ -126,7 +129,7 @@ export function hostStep(S, dt, crew) {
     if (g + 2.3 - y > 3) { if (Math.abs(spd) > 6 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } x = px; z = pz; spd *= -.25; g = gAt(x, z); }
     const fl = g + 2.3;
     if (y < fl) { const pen = fl - y; y = fl; if ((pen > .35 && Math.abs(spd) > 5.5 || vy < -4.5) && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; spd *= .5; } if (vy < 0) vy = 0; }
-    y = Math.min(y, -6.5); x = clamp(x, -WR + 250, WR - 250); z = clamp(z, -WR + 250, WR - 250);
+    y = Math.min(y, -6.5); x = clamp(x, WORLD.x0 + 150, WORLD.x1 - 150); z = clamp(z, WORLD.z0 + 150, WORLD.z1 - 150);
     for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - o.z); if (od < 18 && Math.abs(y - o.dock.y) < 60) { x = o.x + (x - o.x) / od * 18; z = o.z + (z - o.z) / od * 18; spd *= .5; } }
     if (H.undockT <= 0) for (const o of OUTPOSTS) {
       const D = o.dock;
@@ -143,8 +146,13 @@ export function hostStep(S, dt, crew) {
 
   // ---- pressure ----
   const rating = UPG.hull.vals[S.up[0]];
-  if (depth > rating) { H.crushT -= dt * (1 + (depth - rating) / 25); if (H.crushT <= 0) { spawnLeak(S); ev(S, 'crush'); H.crushT = 5; } }
-  else H.crushT = Math.max(H.crushT, 3.5);
+  // too deep for too long and the hull gives way — the deeper past the rating, the faster
+  if (depth > rating && !S.dk) {
+    H.overT += dt * (1 + (depth - rating) / 30);
+    H.crushT -= dt * (1 + (depth - rating) / 25); if (H.crushT <= 0) { spawnLeak(S); ev(S, 'crush'); H.crushT = 5; }
+    if (H.overT >= 22) { S.imp = S.t; S.sub[4] = 0; S.sub[5] = 0; S.sub[6] = 0; endBoss(S, 'lost'); ev(S, 'implode'); }
+  } else { H.overT = Math.max(0, H.overT - dt * 1.5); H.crushT = Math.max(H.crushT, 3.5); }
+  S.pr = Math.round(Math.min(1, H.overT / 22) * 100) / 100;
 
   // ---- flooding & repair ----
   // water only comes in through open leaks and never drains at sea — hoover it out at an outpost

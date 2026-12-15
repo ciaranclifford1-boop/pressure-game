@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, WR, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
+import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
@@ -254,26 +254,38 @@ function drawClawScreen(t) {
   SUB.clawTex.needsUpdate = true;
 }
 // ---------------- nav map ----------------
-const MAP = { w: 1000, h: 1000, x0: -WR, x1: WR, z0: -WR, z1: WR };
-const mapBg = document.createElement('canvas'); mapBg.width = MAP.w; mapBg.height = MAP.h;
+// the chart: an overview strip of the whole ocean on top, a zoomed window that follows the sub below
+const MAP = { w: 1400, h: 700, strip: 64, x0: WORLD.x0, x1: WORLD.x1, z0: -ZH - 200, z1: ZH + 200, span: 16000, cx: null };
+const MPX = 35; const mapBg = document.createElement('canvas');
 function buildMapBg() {
-  const lw = 360, lh = 360, c = document.createElement('canvas'); c.width = lw; c.height = lh; const g = c.getContext('2d'); const img = g.createImageData(lw, lh);
-  const L = Math.log(11500);
+  const lw = Math.ceil((MAP.x1 - MAP.x0) / MPX), lh = Math.ceil((MAP.z1 - MAP.z0) / MPX); mapBg.width = lw; mapBg.height = lh;
+  const g = mapBg.getContext('2d'); const img = g.createImageData(lw, lh); const L = Math.log(11500);
   for (let j = 0; j < lh; j++) for (let i = 0; i < lw; i++) {
-    const [x, z] = mapWorld(i / lw * MAP.w, j / lh * MAP.h); const d = -terrainH(x, z); const k = Math.log(1 + d) / L;
-    const band = Math.abs((Math.log(1 + d) * 6) % 1) < .08 ? .5 : 0; const lum = 1 - k; const o = (j * lw + i) * 4;
-    img.data[o] = 3 + 14 * lum + band * 50; img.data[o + 1] = 10 + 70 * lum + band * 170; img.data[o + 2] = 16 + 60 * lum + band * 110; img.data[o + 3] = 255;
+    const x = MAP.x0 + i * MPX, z = MAP.z0 + j * MPX; const d = -terrainH(x, z); const k = Math.log(1 + d) / L;
+    const band = Math.abs((d / 100) % 1) < .025 ? .35 : 0; const lum = 1 - k; const o = (j * lw + i) * 4;
+    img.data[o] = 3 + 14 * lum + band * 40; img.data[o + 1] = 10 + 70 * lum + band * 130; img.data[o + 2] = 16 + 60 * lum + band * 90; img.data[o + 3] = 255;
   }
-  g.putImageData(img, 0, 0); const mg = mapBg.getContext('2d'); mg.imageSmoothingEnabled = true; mg.drawImage(c, 0, 0, MAP.w, MAP.h);
-  mg.font = '600 17px Barlow, sans-serif'; mg.textAlign = 'center';
-  mg.font = '600 13px Barlow, sans-serif'; LEVELS.forEach((L, i) => { const r = i === 14 ? 0 : (L.r0 + L.r1) / 2; const [px, py] = mapXY(Math.cos(-.62) * r, Math.sin(-.62) * r); mg.fillStyle = 'rgba(159,211,230,.75)'; mg.fillText(`${i + 1} · ${L.name.toUpperCase()}`, px, py + (r ? 0 : 26)); });
-  mg.textAlign = 'start';
+  g.putImageData(img, 0, 0);
 }
-function mapXY(x, z) { return [(x - MAP.x0) / (MAP.x1 - MAP.x0) * MAP.w, (z - MAP.z0) / (MAP.z1 - MAP.z0) * MAP.h]; }
-function mapWorld(px, py) { return [MAP.x0 + px / MAP.w * (MAP.x1 - MAP.x0), MAP.z0 + py / MAP.h * (MAP.z1 - MAP.z0)]; }
+function mapView() { const half = MAP.span / 2; const c = MAP.cx ?? RS.x; return clamp(c, MAP.x0 + half, MAP.x1 - half) - half; }
+function mapXY(x, z) { const v0 = mapView(); return [(x - v0) / MAP.span * MAP.w, MAP.strip + (z - MAP.z0) / (MAP.z1 - MAP.z0) * (MAP.h - MAP.strip)]; }
+function mapWorld(px, py) { const v0 = mapView(); return [v0 + px / MAP.w * MAP.span, MAP.z0 + (py - MAP.strip) / (MAP.h - MAP.strip) * (MAP.z1 - MAP.z0)]; }
+const stripX = x => (x - MAP.x0) / (MAP.x1 - MAP.x0) * MAP.w;
 const mapc = $('mapc'), mg = mapc.getContext('2d');
 function drawMap(t) {
-  mg.drawImage(mapBg, 0, 0);
+  mg.fillStyle = '#020a10'; mg.fillRect(0, 0, MAP.w, MAP.h); mg.imageSmoothingEnabled = true;
+  const v0 = mapView(); mg.drawImage(mapBg, (v0 - MAP.x0) / MPX, 0, MAP.span / MPX, mapBg.height, 0, MAP.strip, MAP.w, MAP.h - MAP.strip);
+  // overview strip
+  mg.drawImage(mapBg, 0, 0, mapBg.width, mapBg.height, 0, 0, MAP.w, MAP.strip - 4);
+  mg.strokeStyle = '#ffc21a'; mg.lineWidth = 2; mg.strokeRect(stripX(v0), 1, MAP.span / (MAP.x1 - MAP.x0) * MAP.w, MAP.strip - 6);
+  mg.fillStyle = '#ffc21a'; mg.fillRect(stripX(RS.x) - 2, 0, 4, MAP.strip - 4);
+  for (const o of OUTPOSTS) { mg.fillStyle = '#5fe3ff'; mg.fillRect(stripX(o.x) - 2, MAP.strip / 2 - 2, 4, 4); }
+  // level boundaries + names in the window
+  mg.font = '700 15px Barlow, sans-serif'; mg.textAlign = 'center';
+  LEVELS.forEach((L, i) => { const [ax] = mapXY(L.x0, 0), [bx] = mapXY(L.x1, 0); if (bx < 0 || ax > MAP.w) return;
+    if (i) { mg.strokeStyle = 'rgba(255,255,255,.25)'; mg.setLineDash([8, 8]); mg.beginPath(); mg.moveTo(ax, MAP.strip); mg.lineTo(ax, MAP.h); mg.stroke(); mg.setLineDash([]); }
+    const cx = clamp((Math.max(ax, 0) + Math.min(bx, MAP.w)) / 2, 80, MAP.w - 80); mg.fillStyle = 'rgba(207,233,243,.85)'; mg.fillText(`LEVEL ${i + 1} · ${L.name.toUpperCase()} · ${fmtD(L.d)}`, cx, MAP.strip + 22); });
+  mg.textAlign = 'start';
   const dot = (x, z, col, r) => { const [px, py] = mapXY(x, z); mg.fillStyle = col; mg.shadowColor = col; mg.shadowBlur = 10; mg.beginPath(); mg.arc(px, py, r, 0, 7); mg.fill(); mg.shadowBlur = 0; };
   for (const id of revealed) { if (S.got.includes(id)) continue; const tr = TREASURES[id]; dot(tr.x, tr.z, tr.type === 'heart' ? '#ff3d6e' : '#ffc21a', tr.type === 'heart' ? 9 : 5); }
   if (tNow - blipT < 12) for (const cr of S.cr) if (cr[6] !== 4) dot(cr[2], cr[4], '#ff4b4b', 7);
@@ -288,15 +300,17 @@ function drawMap(t) {
   // sub
   const [sx, sy] = mapXY(RS.x, RS.z); mg.save(); mg.translate(sx, sy); const fx = -Math.sin(RS.yaw), fz = -Math.cos(RS.yaw); mg.rotate(Math.atan2(fz, fx)); mg.fillStyle = '#ffc21a'; mg.beginPath(); mg.moveTo(16, 0); mg.lineTo(-10, 9); mg.lineTo(-6, 0); mg.lineTo(-10, -9); mg.fill(); mg.restore();
   mg.fillStyle = '#e8f6fb'; mg.font = '700 20px Barlow'; mg.fillText(fmtD(-RS.y), sx + 18, sy - 12);
+  mg.fillStyle = 'rgba(207,233,243,.6)'; mg.font = '600 13px Barlow'; mg.fillText('← shallower      tap the strip to look around · tap the chart to set a waypoint      deeper →', 12, MAP.h - 10);
 }
 mapc.addEventListener('pointerdown', e => {
   const r = mapc.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width * MAP.w, py = (e.clientY - r.top) / r.height * MAP.h;
+  if (py < MAP.strip) { MAP.cx = MAP.x0 + px / MAP.w * (MAP.x1 - MAP.x0); SFX.ui(); return; }
   const [x, z] = mapWorld(px, py); P.wp = [Math.round(x), Math.round(z)]; SFX.ui();
 });
 $('pingBtn').onclick = () => { P.ping++; SFX.ui(); };
 $('wpClear').onclick = () => { P.wp = 0; SFX.ui(); };
 $('mapClose').onclick = () => { standUp(); };
-function openMap() { $('mapov').hidden = false; releaseLock(); }
+function openMap() { MAP.cx = null; $('mapov').hidden = false; releaseLock(); }
 function releaseLock() { quietUnlock = performance.now() + 400; try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { } }
 
 // ---------------- shop ----------------
@@ -395,7 +409,8 @@ function handleEvents() {
       case 'tfire': SFX.fire(); { const tt = R_TUR()[a]; if (tt) tt.flash.material.opacity = 1; } break;
       case 'buy': cloudDirty = 2; SFX.buy(); toast(a === 0 ? `Hull rated to ${fmtD(UPG.hull.vals[S.up[0]])} — level ${S.up[0] + 1} open` : `${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
       case 'nofunds': SFX.deny(); if (a !== undefined) toast('Not enough money', 'bad'); break;
-      case 'lost': SFX.lost(); { const f = $('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 2600); } if (P.mode !== 'walk') P.want = null; P.x = .4; P.z = 1.6; P.take = 0; break;
+      case 'implode': startImplosion(); break;
+      case 'lost': if (CINE.on) endImplosion(); else { SFX.lost(); $('fadeT').textContent = 'THE SEA TOOK HER'; $('fadeS').textContent = 'The sub flooded. Cargo lost — the crew was pulled back to the outpost.'; } { const f = $('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 2600); } if (P.mode !== 'walk') P.want = null; P.x = .4; P.z = 1.6; P.take = 0; break;
       case 'win': SFX.win(); $('winov').hidden = false; releaseLock(); break;
       case 'obj': cloudDirty = 2; SFX.obj(); toast('Objective complete', 'good'); break;
       case 'restock': toast('The currents have shifted — new treasure lies on the seabed', 'info'); break;
@@ -431,6 +446,7 @@ function updatePlayer(dt) {
   let my = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0) - touch.my;
   mx = clamp(mx, -1, 1); my = clamp(my, -1, 1);
   P.patch = -1; P.walk = 0; interact = null; P.vac = 0;
+  if (CINE.on) { P.inp = [0, 0, 0]; P.ci = [0, 0, 0]; P.tf = false; clickFire = false; ePressed = false; interact = null; return; }
   if (P.ko > 0) { P.ko -= dt; P.inp = [0, 0, 0]; P.ci = [0, 0, 0]; P.tf = false; clickFire = false; ePressed = false; if (P.ko <= 0) { P.breath = .55; $('fade').style.opacity = 0; } return; }
   if (P.shop) { if (act) closeShop(); P.inp = [0, 0, 0]; clickFire = false; return; }
   const vIn = (K.Space || touch.up ? 1 : 0) - (K.ShiftLeft || K.ShiftRight || K.KeyC || K.ControlLeft || touch.dn ? 1 : 0);
@@ -524,9 +540,48 @@ function drawStationSign(k) {
   const c = SUB.stationSign, g = c.getContext('2d'); g.fillStyle = '#0c1418'; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffc21a'; g.lineWidth = 4; g.strokeRect(4, 4, 504, 88);
   g.fillStyle = '#ffc21a'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.fillText(OUTPOSTS[k].name.toUpperCase(), 256, 62); g.textAlign = 'start'; SUB.stationSignTex.needsUpdate = true;
 }
+// ---------------- implosion cinematic (everyone watches from outside) ----------------
+const CINE = { on: false, t0: 0, blown: false, debris: [] };
+{
+  const dm = [new THREE.MeshStandardMaterial({ color: 0xf0b30a, roughness: .45, metalness: .3 }), new THREE.MeshStandardMaterial({ color: 0x24292e, roughness: .45, metalness: .7 }), new THREE.MeshStandardMaterial({ color: 0x8a949c, roughness: .5, metalness: .7 })];
+  for (let i = 0; i < 34; i++) { const s2 = .3 + Math.random() * 1.4; const m = new THREE.Mesh(i % 3 ? new THREE.BoxGeometry(s2, s2 * .15, s2 * (.6 + Math.random())) : new THREE.CylinderGeometry(s2 * .3, s2 * .3, s2 * 1.5, 8), dm[i % 3]); m.visible = false; scene.add(m); CINE.debris.push({ m, v: new THREE.Vector3(), w: new THREE.Vector3() }); }
+  CINE.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: new THREE.Color(3, 2.6, 2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); CINE.flash.visible = false; scene.add(CINE.flash);
+  CINE.ring = new THREE.Mesh(new THREE.TorusGeometry(1, .08, 8, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.2, 2.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); CINE.ring.visible = false; scene.add(CINE.ring);
+}
+function startImplosion() {
+  if (CINE.on) return; CINE.on = true; CINE.t0 = tNow; CINE.blown = false; CINE.creak = 0; mouseHeld = false; P.tf = false; P.vac = 0;
+  $('hud').style.opacity = 0; if (!$('mapov').hidden) $('mapov').hidden = true; if (P.shop) closeShop();
+  $('fadeT').textContent = 'CRUSHED BY THE DEEP'; $('fadeS').textContent = 'The hull gave way. Cargo lost — the crew wakes up back at the outpost.';
+  SFX.creak(); shake = 1;
+}
+function endImplosion() {
+  CINE.on = false; SUB.group.visible = true; CLAWM.group.visible = true; SUB.group.scale.set(1, 1, 1); for (const d of CINE.debris) d.m.visible = false; CINE.flash.visible = CINE.ring.visible = false; $('hud').style.opacity = '';
+}
+function updateCine(dt) {
+  if (!CINE.on) return; const e = tNow - CINE.t0; const g = SUB.group;
+  if (e < 3) { // straining: groans, dents, bubbles bursting from seams
+    CINE.creak -= dt; if (CINE.creak <= 0) { SFX.creak(); CINE.creak = .5 + Math.random() * .4; shake = Math.max(shake, .8); }
+    const k = e / 3; g.scale.set(1 - k * .05 + (Math.random() - .5) * .015 * k, 1 - k * .09 + (Math.random() - .5) * .02 * k, 1 + (Math.random() - .5) * .01 * k);
+    if (Math.random() < .5) { tmpV.set((Math.random() - .5) * 6, 1 + Math.random() * 3, (Math.random() - .5) * 20).applyMatrix4(g.matrixWorld); bubbles.emit(tmpV.x, tmpV.y, tmpV.z, 3); }
+    SUB.lights.alarm.intensity = 18;
+  } else if (e < 3.18) { const k = (e - 3) / .18; g.scale.set(1 - .5 * k, 1 - .8 * k, 1 - .25 * k); }
+  else if (!CINE.blown) {
+    CINE.blown = true; g.visible = false; CLAWM.group.visible = false; SFX.hit(); SFX.lost(); shake = 2.5;
+    const c = new THREE.Vector3(0, 1.5, 0).applyMatrix4(g.matrixWorld);
+    CINE.flash.visible = true; CINE.flash.position.copy(c); CINE.flash.material.opacity = 1; CINE.ring.visible = true; CINE.ring.position.copy(c); CINE.ring.lookAt(camera.position); CINE.ring.material.opacity = 1;
+    for (const d of CINE.debris) { d.m.visible = true; d.m.position.copy(c).add(tmpV.set((Math.random() - .5) * 4, (Math.random() - .5) * 3, (Math.random() - .5) * 14)); d.v.set(Math.random() - .5, Math.random() - .3, Math.random() - .5).normalize().multiplyScalar(8 + Math.random() * 18); d.w.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); }
+    for (let i = 0; i < 8; i++) bubbles.emit(c.x + (Math.random() - .5) * 8, c.y + (Math.random() - .5) * 4, c.z + (Math.random() - .5) * 16, 30);
+  }
+  if (CINE.blown) {
+    const be = e - 3.18; CINE.flash.material.opacity = Math.max(0, 1 - be * 1.6); CINE.flash.scale.setScalar(20 + be * 90);
+    CINE.ring.scale.setScalar(2 + be * 38); CINE.ring.material.opacity = Math.max(0, 1 - be * .7);
+    for (const d of CINE.debris) { d.v.multiplyScalar(Math.exp(-1.1 * dt)); d.v.y -= 2.2 * dt; d.m.position.addScaledVector(d.v, dt); d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt; if (Math.random() < .08) bubbles.emit(d.m.position.x, d.m.position.y, d.m.position.z, 1); }
+  }
+  if (e > 6.2) $('fade').style.opacity = 1;
+}
 // ---------------- breath: water over your head drowns you ----------------
 function updateBreath(dt) {
-  if (!playing) return;
+  if (!playing || CINE.on) return;
   const eye = P.mode === 'walk' ? 1.62 : P.mode === 'gun' ? 1.7 : 1.3; const under = RS.fl * 2.7 > eye && P.ko <= 0;
   P.breath = clamp(P.breath + (under ? -dt / 22 : dt / 3), 0, 1);
   const bb = $('breath'); bb.hidden = P.breath > .995 && !under; $('breathF').style.width = (P.breath * 100) + '%'; $('breathF').style.background = P.breath < .3 ? '#ff4b4b' : '#cfefff';
@@ -689,6 +744,12 @@ function syncRender(dt, t) {
 const camLocal = new THREE.Vector3(.4, 1.62, 1.6); let camYaw = 0, camPitch = 0;
 const chasePos = new THREE.Vector3();
 function updateCamera(dt, t) {
+  if (CINE.on) {
+    const e = tNow - CINE.t0, a = RS.yaw + .9 + e * .14, dist = 30 - Math.min(e, 3) * 2.2 + Math.max(0, e - 3.2) * 4;
+    const tx = RS.x + Math.sin(a) * dist, tz = RS.z + Math.cos(a) * dist; const ty = Math.max(RS.y + 7 - e * .4, terrainH(tx, tz) + 4);
+    camera.position.set(tx, ty, tz).add(tmpV.set((Math.random() - .5) * shake * .5, (Math.random() - .5) * shake * .5, 0)); camera.lookAt(RS.x, RS.y + 1, RS.z);
+    camera.fov = 60; camera.updateProjectionMatrix(); hands.visible = false; carryMe.visible = false; return;
+  }
   if (window.__camOv) { camera.position.copy(window.__camOv.p); camera.lookAt(window.__camOv.l); camera.fov = 70; camera.updateProjectionMatrix(); return; }
   const m = SUB.group.matrixWorld;
   hands.visible = playing && P.mode === 'walk' && !P.shop; hands.userData.wr.visible = !P.hose; hoseHand.visible = !!P.hose; if (P.hose) hoseHand.rotation.z = P.vac ? Math.sin(t * 30) * .03 : 0;
@@ -764,7 +825,7 @@ function updateEnv(dt, t) {
   W.update(t, dt, camera, d); W.updateChunks(camera.position, 1);
   grade.uniforms.uT.value = t;
   hurt = Math.max(0, hurt - dt * 1.2); grade.uniforms.uHurt.value = hurt + (S.lk.length ? .15 + .1 * Math.sin(t * 6) : 0) * (playing ? 1 : 0);
-  const camLY = playing && P.mode !== 'chase' ? camLocal.y : 99; const under = playing && P.mode !== 'gun' && !(P.mode === 'pilot' && P.view === 'chase') && camLY < RS.fl * 2.7 ? 1 : 0;
+  const camLY = playing && P.mode !== 'chase' ? camLocal.y : 99; const under = playing && !CINE.on && P.mode !== 'gun' && !(P.mode === 'pilot' && P.view === 'chase') && camLY < RS.fl * 2.7 ? 1 : 0;
   grade.uniforms.uUnder.value = damp(grade.uniforms.uUnder.value, under, 6, dt); $('water').style.opacity = grade.uniforms.uUnder.value;
 }
 
@@ -822,7 +883,7 @@ function updateHUD(dt, t) {
   $('flood').style.width = (S.fl * 100) + '%'; $('floodT').textContent = Math.round(S.fl * 100) + '%'; $('floodT').style.color = S.fl > .5 ? '#ff6b6b' : '';
   const al = [];
   if (S.lk.length) al.push(['Hull breach! ' + (S.lk.length > 1 ? `${S.lk.length} leaks` : 'Patch the leak'), '']);
-  if (depth > rating) al.push(['Pressure critical — ascend', '']);
+  if (S.pr > 0 && depth > rating) al.push([`HULL FAILING ${Math.round(S.pr * 100)}% — ascend now!`, '']); else if (S.pr > .05) al.push([`Hull stress recovering · ${Math.round(S.pr * 100)}%`, 'warn']);
   if (S.cr.some(c => c[6] === 2) || tNow - chargeT < 3) al.push(['Creature detected!', '']);
   if (S.fl > .5) al.push(['Flooding ' + Math.round(S.fl * 100) + '%', '']);
   if (depth > rating * .85 && depth <= rating) al.push(['Hull stress ' + Math.round(depth / rating * 100) + '%', 'warn']);
@@ -877,7 +938,7 @@ function frame(now) {
       publish(myPresence(), w);
     }
   }
-  syncRender(dt, tNow); updateCamera(dt, tNow); updateEnv(dt, tNow);
+  syncRender(dt, tNow); updateCine(dt); updateCamera(dt, tNow); updateEnv(dt, tNow);
   sonarT -= dt; if (sonarT <= 0) { sonarT = 1 / 15; drawSonar(tNow); drawClawScreen(tNow); if (!$('mapov').hidden) drawMap(tNow); }
   holoT -= dt; if (holoT <= 0) { holoT = .5; updateHolo(); }
   updateHUD(dt, tNow); cloudTick(dt);

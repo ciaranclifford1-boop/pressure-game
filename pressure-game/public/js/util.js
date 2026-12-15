@@ -25,48 +25,65 @@ export const LEVELS = [
   { name: 'Wreck Shelf', d: 470 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
   { name: 'Temple Steps', d: 1450 }, { name: 'Abyssal Plain', d: 1850 }, { name: 'Vent Fields', d: 2350 }, { name: 'Crystal Hollows', d: 3000 },
   { name: 'Hadal Ledge', d: 3900 }, { name: 'The Black Wall', d: 5200 }, { name: 'Challenger Deep', d: 10900 }];
-const SHELF_W = [260, 200, 180, 170, 160, 150, 140, 130, 120, 110, 100, 95, 90, 85].map(w => w * 2.8);
-export const WR = 7000; // world half-size
-const PROF = [[WR, -12]];
+// The ocean is a long rectangle: shallows on the far left (west), getting deeper level by level as you head right (east).
+// Each level is a vast, rolling seabed several kilometres across, ending in a cliff down to the next.
+export const ZH = 3600; // half-width north–south
+const LEN = [3000, 3000, 3100, 3100, 3200, 3200, 3300, 3300, 3400, 3400, 3500, 3500, 3600, 3600, 2600];
 {
-  let r = 6750;
+  let x = 0;
   LEVELS.forEach((L, i) => {
-    L.top = i ? LEVELS[i - 1].d + 8 : 0;
-    PROF.push([r, -(i ? L.d * .93 : 18)]); L.r1 = r;
-    if (i < LEVELS.length - 1) { const r2 = r - SHELF_W[i]; PROF.push([r2, -L.d]); L.r0 = r2; r = r2 - (i === 13 ? 160 : 60); }
-    else { PROF.push([r * .4, -L.d + 25], [0, -L.d]); L.r0 = 0; }
+    L.top = i ? LEVELS[i - 1].d + 8 : 0; const prev = i ? LEVELS[i - 1].d : 12;
+    L.prev = prev; L.x0 = x; L.cw = i ? clamp((L.d - prev) * 0.9, 120, 700) : 0; L.x1 = x + LEN[i]; x = L.x1;
   });
 }
-export const WORLD = { x0: -WR, x1: WR, z0: -WR, z1: WR };
-export function baseDepth(r) {
-  if (r >= PROF[0][0]) return PROF[0][1];
-  for (let i = 0; i < PROF.length - 1; i++) {
-    const [r0, d0] = PROF[i], [r1, d1] = PROF[i + 1];
-    if (r >= r1) { const t = (r0 - r) / (r0 - r1); const s = r0 - r1 < 130 ? t * t * (3 - 2 * t) : t; return d0 + (d1 - d0) * s; }
-  }
-  return PROF[PROF.length - 1][1];
+export const XL = LEVELS[LEVELS.length - 1].x1;
+export const WORLD = { x0: -500, x1: XL + 400, z0: -ZH - 400, z1: ZH + 400 };
+export const WR = Math.max(XL, ZH); // legacy
+// the cliff lines wiggle north–south so they never look ruled
+const cliffShift = (z, i) => fbm(z * .0011 + i * 7.13, i * 3.1, 3) * 220;
+export function levelAtX(x, z = 0) {
+  for (let i = LEVELS.length - 1; i >= 0; i--) if (x - (i ? cliffShift(z, i) : 0) >= LEVELS[i].x0) return i;
+  return 0;
+}
+// plateau depth of level i at fraction t (0 = just past the cliff, 1 = far edge)
+const plateau = (L, t) => L.d - (L.d - L.prev) * .2 * (1 - t);
+export function baseDepth(x, z = 0) {
+  if (x < 0) return Math.max(3, 12 + x * .03);
+  const i = levelAtX(x, z), L = LEVELS[i]; const cx = x - (i ? cliffShift(z, i) : 0);
+  const t = clamp((cx - L.x0) / (L.x1 - L.x0), 0, 1); let d = plateau(L, t);
+  if (i && cx < L.x0 + L.cw) { const s = clamp((cx - L.x0) / L.cw, 0, 1); d = L.prev + (d - L.prev) * (s * s * (3 - 2 * s)); }
+  if (x > XL) d = Math.max(30, d - (x - XL) * 2);
+  return d;
 }
 export const levelOf = d => { let z = 0; for (let i = 0; i < LEVELS.length; i++) if (d >= LEVELS[i].top) z = i; return z; };
 export const ZONES = LEVELS.map(L => ({ name: L.name, d: L.top }));
 export const zoneOf = levelOf;
 export const atm = d => 1 + d / 10.06;
-const polar = (r, a) => [Math.cos(a) * r, Math.sin(a) * r];
-// outposts every three levels, all on the north face of the pit
+// outposts on every third level, a little way past the cliff, in the middle of the channel
 export const OUTPOSTS = [0, 3, 6, 9, 12].map((lv, k) => {
-  const L = LEVELS[lv]; const rm = (L.r0 + L.r1) / 2 + 20; const [x, z] = polar(rm, -Math.PI / 2);
-  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x: 0, z: z - 48, dock: { x: 0, y: -L.d + (k ? 16 : 22), z, yaw: Math.PI } };
+  const L = LEVELS[lv]; const x = L.x0 + L.cw + (k ? 450 : 350), z = 0; const g = baseDepth(x, z + 30);
+  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x, z: z - 48, dock: { x, y: -g + 16, z, yaw: Math.PI } };
 });
 export const OUTPOST = { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z };
 export const DOCK = OUTPOSTS[0].dock;
 export function terrainH(x, z) {
-  const r0 = Math.hypot(x, z), ang = Math.atan2(z, x);
-  const r = r0 + fbm(Math.cos(ang) * 3 + 11, Math.sin(ang) * 3 + r0 * .002, 3) * 45 * smooth(120, 420, r0);
-  let h = baseDepth(r); const dep = -h; const amp = Math.min(30, 10 + dep * .005) * (.3 + .7 * smooth(60, 200, r0));
-  h += fbm(x * .006 + 3.1, z * .006, 5) * amp * 1.5;
+  const bd = baseDepth(x, z); let h = -bd; const dep = bd;
+  if (x > 0 && x < XL) {
+    const i = levelAtX(x, z), L = LEVELS[i], range = Math.max(30, L.d - L.prev);
+    const cx = x - (i ? cliffShift(z, i) : 0); const onPlat = i ? smooth(L.x0 + L.cw * .6, L.x0 + L.cw + 120, cx) : 1;
+    // broad rolling hills and long ridges — always shallower than the level floor
+    const hills = (fbm(x * .0012 + i * 5.3, z * .0012, 4) * .5 + .5) * Math.min(110, range * .45 + 18);
+    const ridge = Math.pow(1 - Math.abs(noise(x * .0007 + 40, z * .0009)), 4) * Math.min(70, range * .3 + 10);
+    // trenches that cut down to the true floor depth
+    const trench = Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8) * (bd - plateau(L, 0)) * .9;
+    h += (hills + ridge) * onPlat * (1 - smooth(.3, 1, Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8))) + trench * 0;
+  }
+  const amp = Math.min(30, 10 + dep * .005);
+  h += fbm(x * .006 + 3.1, z * .006, 5) * amp * 1.4;
   h += (1 - Math.abs(noise(x * .025, z * .025))) * amp * .3 - amp * .15;
   h += Math.sin(h * .06) * Math.min(6, dep * .003);
-  const ax = Math.max(Math.abs(x), Math.abs(z)); if (ax > WR - 150) h += (ax - WR + 150) * .6;
-  for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 - (o.k ? 0 : 0) + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
+  const az = Math.abs(z); if (az > ZH - 350) h += Math.pow(az - ZH + 350, 1.35) * .5;
+  for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
   return Math.min(h, -4);
 }
 
@@ -181,7 +198,8 @@ const LM = [['Coral Arch', 0, 'arch', -1.2], ['Sunken Seaplane', 1, 'plane', -1.
   ['Ironclad Graveyard', 5, 'ironclad', -1.05], ['Gate of the Drowned King', 6, 'gate', -1.4], ['Temple of Tides', 8, 'temple', -2.0], ['Whale Fall', 9, 'whale', -1.15],
   ['Vent Fields', 10, 'vents', -1.9], ['Crystal Spires', 11, 'crystals', -1.3], ['The Monolith', 13, 'monolith', -1.75], ['Heart of the Abyss', 14, 'heartsite', 0]];
 export const LANDMARKS = LM.map(([name, lv, kind, a], i) => {
-  const L = LEVELS[lv]; const r = kind === 'heartsite' ? 0 : (L.r0 + L.r1) / 2; const [x, z] = polar(r, a);
+  const L = LEVELS[lv]; let x, z;
+  if (kind === 'heartsite') { x = L.x1 - 350; z = 0; } else { x = L.x0 + L.cw + (L.x1 - L.x0 - L.cw) * (.35 + ((-a * 1.37) % 1) * .45); z = Math.sin(i * 2.3 + 1) * (ZH - 900); }
   return { name, kind, lv, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 };
 });
 
@@ -193,15 +211,15 @@ export const SITES = [];
 {
   const r = rng(777);
   LEVELS.forEach((L, lv) => {
-    if (lv === 14) return; const n = 20 - Math.floor(lv / 2), kinds = SITE_KINDS[lv];
+    if (lv === 14) return; const n = 24 - Math.floor(lv / 2), kinds = SITE_KINDS[lv];
     for (let i = 0; i < n; i++) {
       let x, z, k = 0, ok;
-      do { const a = r() < .7 ? -2.9 + r() * 2.8 : r() * 6.283, rr = L.r0 + 40 + r() * (L.r1 - L.r0 - 80); x = Math.cos(a) * rr; z = Math.sin(a) * rr; ok = !OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 220) && !SITES.some(q => Math.hypot(x - q.x, z - q.z) < 260); k++; } while (!ok && k < 40);
+      do { x = L.x0 + L.cw + 80 + r() * (L.x1 - L.x0 - L.cw - 160); z = (r() * 2 - 1) * (ZH - 450); ok = !OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 220) && !SITES.some(q => Math.hypot(x - q.x, z - q.z) < 380); k++; } while (!ok && k < 40);
       if (!ok) continue;
       SITES.push({ id: SITES.length, kind: kinds[(r() * kinds.length) | 0], lv, x, z, y: terrainH(x, z), rot: r() * 6.283, s: 1 + lv * .09 + r() * .2, seed: (r() * 1e6) | 0 });
     }
   });
-  const pr = rng(31); for (let i = 0; i < 6; i++) { const a = pr() * 6.283, rr = 60 + pr() * 120; SITES.push({ id: SITES.length, kind: 'obelisks', lv: 14, x: Math.cos(a) * rr, z: Math.sin(a) * rr, y: 0, rot: pr() * 6.28, s: 2.2, seed: i }); SITES[SITES.length - 1].y = terrainH(SITES[SITES.length - 1].x, SITES[SITES.length - 1].z); }
+  const pr = rng(31); const LL = LEVELS[14]; for (let i = 0; i < 8; i++) { const x = LL.x0 + LL.cw + 200 + pr() * (LL.x1 - LL.x0 - LL.cw - 500), z = (pr() * 2 - 1) * (ZH - 600); SITES.push({ id: SITES.length, kind: pr() < .5 ? 'obelisks' : 'ringgate', lv: 14, x, z, y: terrainH(x, z), rot: pr() * 6.28, s: 2.2, seed: i }); }
 }
 export const TREASURES = [];
 export let HEART = 0;
@@ -209,18 +227,18 @@ export function genTreasures(gen = 0) {
   TREASURES.length = 0; const r = rng(4242 + gen * 977); let id = 0;
   const pick = list => { const tw = list.reduce((s, x) => s + x[1], 0); let v = r() * tw; for (const [t, w] of list) { v -= w; if (v <= 0) return t; } return list[0][0]; };
   const add = (type, x, z, lv) => { const y = terrainH(x, z); TREASURES.push({ id: id++, type, x, y, z, rot: r() * 6.28, value: Math.round(TTYPE[type].base * (.85 + r() * .4) * (1 + lv * .12) / 10) * 10 }); };
-  const counts = [34, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 9, 8, 5];
+  const counts = [34, 32, 32, 30, 30, 28, 28, 26, 26, 24, 24, 22, 22, 20, 12];
   LEVELS.forEach((L, lv) => {
     for (let i = 0; i < counts[lv]; i++) {
       let x, z, k = 0;
-      do { const a = r() < .75 ? -2.7 + r() * 2.4 : r() * 6.283; const rr = L.r0 + 12 + r() * (L.r1 - L.r0 - 30); [x, z] = polar(Math.max(rr, 10), a); k++; } while (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 120) && k < 30);
+      do { x = L.x0 + L.cw + 40 + r() * (L.x1 - L.x0 - L.cw - 80); z = (r() * 2 - 1) * (ZH - 420); k++; } while (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 120) && k < 30);
       add(pick(ZT[lv]), x, z, lv);
     }
   });
   // wrecks and ruins hide treasure
   for (const q of SITES) { if (r() > .6) continue; const n = 1 + (r() < .3 ? 1 : 0); for (let j = 0; j < n; j++) { const a = r() * 6.28, d = (8 + r() * 20) * q.s; add(pick(ZT[q.lv]), q.x + Math.cos(a) * d, q.z + Math.sin(a) * d, q.lv); } }
   for (const l of LANDMARKS) { if (l.kind === 'heartsite') continue; const a = r() * 6.28, d = 12 + r() * 16; add(pick(ZT[l.lv]), l.x + Math.cos(a) * d, l.z + Math.sin(a) * d, l.lv); }
-  add('heart', 9, 6, 14); HEART = TREASURES.length - 1;
+  { const hs = LANDMARKS.find(l => l.kind === 'heartsite'); add('heart', hs.x + 9, hs.z + 6, 14); } HEART = TREASURES.length - 1;
   return TREASURES;
 }
 genTreasures(0);
@@ -240,7 +258,7 @@ export const OBJ = [
   { t: 'Reach level 10', h: 'Black Spire outpost' },
   { t: 'Reach level 13', h: 'Last Light outpost' },
   { t: 'Reach the Challenger Deep', h: 'Level 15 — nearly 11 km down' },
-  { t: 'Recover the Abyss Heart', h: 'It lies at the very centre of the pit floor' },
+  { t: 'Recover the Abyss Heart', h: 'It lies at the far eastern end of the Challenger Deep' },
   { t: 'Bring the Heart home', h: 'Carry it to any outpost’s trade counter' },
   { t: 'Free dive', h: 'Salvage, discover and go deeper' },
 ];
