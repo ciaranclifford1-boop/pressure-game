@@ -1,7 +1,7 @@
 // The ocean: streamed terrain chunks, biome dressing, landmarks, light and life
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, LANDMARKS, ZONES, zoneOf } from './util.js';
+import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, OUTPOSTS, LANDMARKS, ZONES, zoneOf } from './util.js';
 import { T, M } from './assets.js';
 
 export const U = { sub: { value: new THREE.Vector3() }, subI: { value: 0 }, time: { value: 0 }, caus: { value: 1 }, cam: { value: new THREE.Vector3() }, fogC: { value: new THREE.Color() }, fogD: { value: .01 }, ray: { value: 1 }, surf: { value: 1 }, deep: { value: 0 } };
@@ -49,7 +49,7 @@ export function buildWorld(scene) {
         totalEmissiveRadiance += vec3(.55,.85,.95)*cc*cf*diffuseColor.rgb*1.1; }
       float bio=smoothstep(900.,2000.,dep); if(bio>0.0){ vec2 cl=floor(vW.xz*1.1); float hs=fract(sin(dot(cl,vec2(12.9898,78.233)))*43758.5453);
         if(hs>.978){ float dd=length(fract(vW.xz*1.1)-.5); totalEmissiveRadiance += mix(vec3(.2,1.,.9),vec3(.8,.3,1.),step(.99,hs))*(1.-smoothstep(.04,.18,dd))*bio*(.6+.4*sin(uT*2.+hs*90.))*4.; } }
-      float lava=smoothstep(2650.,2800.,dep)*(1.-smoothstep(3100.,3300.,dep)); if(lava>0.){ float n=cau(vW.xz*.05,0.); totalEmissiveRadiance += vec3(1.,.25,.05)*pow(1.-smoothstep(0.,.05,n),2.)*lava*1.1; }`);
+      float lava=smoothstep(2200.,2300.,dep)*(1.-smoothstep(2450.,2560.,dep)); if(lava>0.){ float n=cau(vW.xz*.05,0.); totalEmissiveRadiance += vec3(1.,.25,.05)*pow(1.-smoothstep(0.,.05,n),2.)*lava*1.1; }`);
   });
   const G = {};
   G.rock = (() => { const g = new THREE.IcosahedronGeometry(1, 2); const p = g.attributes.position; const v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 + noise(v.x * 2.1 + 5, v.y * 2.1 + v.z * 1.3) * .45; p.setXYZ(i, v.x * k, v.y * k * .75, v.z * k); } g.computeVertexNormals(); return g; })();
@@ -112,7 +112,7 @@ export function buildWorld(scene) {
   }
 
   // ---------- terrain chunk ----------
-  const tcol = [[0, 0xb3a274], [70, 0x8f8466], [170, 0x667052], [400, 0x5a5e62], [900, 0x4b5b5c], [1500, 0x4a5254], [2600, 0x4a4650], [3300, 0x483c52], [5300, 0x4a4558], [9000, 0x5a5a64], [11000, 0x6a6a72]].map(([d, c]) => [d, new THREE.Color(c)]);
+  const tcol = [[0, 0xb3a274], [60, 0x9a8c68], [150, 0x667052], [320, 0x5d6a58], [460, 0x5a5e62], [860, 0x4b5b5c], [1450, 0x4a5254], [1840, 0x4a4650], [2350, 0x3a2e30], [2990, 0x483c58], [3890, 0x4a4558], [5200, 0x44404e], [11000, 0x6a6a72]].map(([d, c]) => [d, new THREE.Color(c)]);
   const tmpC = new THREE.Color(), rockC = new THREE.Color(0x3c3f45), mossC = new THREE.Color(0x5f8f6a);
   function depthColor(d, out) { let i = 0; while (i < tcol.length - 2 && d > tcol[i + 1][0]) i++; return out.copy(tcol[i][1]).lerp(tcol[i + 1][1], clamp((d - tcol[i][0]) / (tcol[i + 1][0] - tcol[i][0]), 0, 1)); }
   function buildChunk(cx, cz) {
@@ -135,21 +135,21 @@ export function buildWorld(scene) {
     const inst = (geoK, mat, n, d0, d1, maxSlope, fn, colors) => { const im = new THREE.InstancedMesh(G[geoK], mat, n); let k = 0; for (let i = 0; i < n * 1.6 && k < n; i++) { const s = spot(); if (s[3] < d0 || s[3] > d1 || s[4] > maxSlope) continue; if (Math.hypot(s[0] - OUTPOST.x, s[2] - OUTPOST.z) < 30) continue; if (fn(im, k, s) === false) continue; if (colors) im.setColorAt(k, colors[(R() * colors.length) | 0]); k++; } im.count = k; if (k) g.add(im); else im.dispose(); return im; };
     const cd = -terrainH(x0 + CS / 2, z0 + CS / 2); const zone = zoneOf(cd);
     inst('rock', MT.rock, 34, 0, 99999, 99, (im, k, s) => { const z = zoneOf(s[3]); const sz = 1 + Math.pow(R(), 3) * (8 + z * 3); place(im, k, s[0], s[1] - sz * .3, s[2], R() * 6, sz, sz * (.6 + R() * .6), sz * (.8 + R() * .5), R() * .4, R() * .4); }, rockPal[Math.min(5, zone)]);
-    inst('kelp', MT.kelp, 200, 30, 260, 3, (im, k, s) => { place(im, k, s[0], s[1] - .3, s[2], R() * 6.28, 1 + R() * .6, s[3] > 120 ? 14 + R() * 26 : 4 + R() * 12, 1); });
+    inst('kelp', MT.kelp, 200, 30, 340, 3, (im, k, s) => { place(im, k, s[0], s[1] - .3, s[2], R() * 6.28, 1 + R() * .6, s[3] > 120 ? 14 + R() * 26 : 4 + R() * 12, 1); });
     for (const gk of ['brain', 'tube', 'fan']) inst(gk, gk === 'fan' ? MT.fan : MT.coral, 40, 8, 230, 2.5, (im, k, s) => { const z = .6 + R() * 1.7; place(im, k, s[0], s[1] - .1, s[2], R() * 6, z, z * (gk === 'tube' ? 1.4 : 1), z); }, corPal);
     inst('anem', MT.glow, 60, 420, 99999, 4, (im, k, s) => { place(im, k, s[0], s[1], s[2], R() * 6, .8 + R() * 1.8); }, glowPal);
-    inst('barrel', MT.wood, 25, 450, 900, 3, (im, k, s) => { place(im, k, s[0], s[1] + .5, s[2], R() * 3, 1, 1, 1, R() * 2, R() * 2); });
-    inst('box', MT.wood, 25, 450, 900, 3, (im, k, s) => { place(im, k, s[0], s[1] + .3, s[2], R() * 3, .3 + R() * .4, .2, 4 + R() * 6, R() * .3, R() * .3); });
-    if (R() < .5) { const s = spot(); if (s[3] > 470 && s[3] < 900 && s[4] < 3) { const w = smallWreck(R); w.position.set(s[0], s[1] + 1.4, s[2]); w.rotation.set(0, R() * 6, (R() - .5) * .8); g.add(w); } }
-    inst('col', MT.stone, 22, 1150, 1600, 3, (im, k, s) => { const br = R() < .4; place(im, k, s[0], s[1] - .5, s[2], 0, 1.1, br ? 3 + R() * 6 : 10 + R() * 10, 1.1, br ? (R() - .5) * .6 : 0, br ? (R() - .5) * .6 : 0); });
-    inst('box', MT.stone, 40, 1150, 1600, 4, (im, k, s) => { const z = 1.5 + R() * 3.5; place(im, k, s[0], s[1] + z * .2, s[2], R() * 3, z * 1.6, z, z, R() * .5, R() * .5); });
-    { const s = spot(); if (s[3] > 1150 && s[3] < 1600 && R() < .6) { const r = new THREE.Mesh(new THREE.BoxGeometry(14, .4, .25), MT.rune); r.position.set(s[0], s[1] + 1.5, s[2]); r.rotation.y = R() * 3; g.add(r); } }
-    inst('rib', MT.bone, 12, 2600, 5000, 3, (im, k, s) => { const z = 4 + R() * 7; place(im, k, s[0], s[1] - .5, s[2], R() * 6, z, z * 1.3, z); });
-    inst('crystal', MT.cr1, 10, 2600, 99999, 6, (im, k, s) => { const z = 1.5 + R() * 4; place(im, k, s[0], s[1] + z, s[2], R() * 3, z * .5, z * 2.6, z * .5, (R() - .5) * .8, (R() - .5) * .8); });
-    { const vl = []; for (let i = 0; i < 2; i++) { const s = spot(); if (s[3] > 2650 && s[3] < 3300 && s[4] < 3 && R() < .5) vent(g, s[0], s[1], s[2], 6 + R() * 10, vl); } smokeFor(g, vl, 50); }
-    inst('worm', MT.worm, 160, 5200, 99999, 3, (im, k, s) => { place(im, k, s[0], s[1] - .2, s[2], R() * 6, .7, 1 + R() * 3, .7, (R() - .5) * .3, (R() - .5) * .3); });
-    inst('anem', MT.glow, 50, 5200, 99999, 3, (im, k, s) => { place(im, k, s[0], s[1], s[2], R() * 6, 1.5 + R() * 2); }, [new THREE.Color(3.6, .3, 1.2), new THREE.Color(.3, 3.4, 2.6)]);
-    { const s = spot(); if (s[3] > 5200 && s[4] < 4 && R() < .5) { const h = 30 + R() * 40; const p = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2), std({ color: 0x0a0a10, roughness: .3, metalness: .8 })); p.position.set(s[0], s[1] + h / 2 - 2, s[2]); p.rotation.y = R() * 3; g.add(p); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.1, .3, 2.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(.3, 2.8, 3) })); b.position.set(s[0], s[1] + 4 + k * h / 4.5, s[2]); b.rotation.y = p.rotation.y; g.add(b); } } }
+    inst('barrel', MT.wood, 25, 440, 700, 3, (im, k, s) => { place(im, k, s[0], s[1] + .5, s[2], R() * 3, 1, 1, 1, R() * 2, R() * 2); });
+    inst('box', MT.wood, 25, 440, 700, 3, (im, k, s) => { place(im, k, s[0], s[1] + .3, s[2], R() * 3, .3 + R() * .4, .2, 4 + R() * 6, R() * .3, R() * .3); });
+    if (R() < .5) { const s = spot(); if (s[3] > 440 && s[3] < 700 && s[4] < 3) { const w = smallWreck(R); w.position.set(s[0], s[1] + 1.4, s[2]); w.rotation.set(0, R() * 6, (R() - .5) * .8); g.add(w); } }
+    inst('col', MT.stone, 22, 820, 1500, 3, (im, k, s) => { const br = R() < .4; place(im, k, s[0], s[1] - .5, s[2], 0, 1.1, br ? 3 + R() * 6 : 10 + R() * 10, 1.1, br ? (R() - .5) * .6 : 0, br ? (R() - .5) * .6 : 0); });
+    inst('box', MT.stone, 40, 820, 1500, 4, (im, k, s) => { const z = 1.5 + R() * 3.5; place(im, k, s[0], s[1] + z * .2, s[2], R() * 3, z * 1.6, z, z, R() * .5, R() * .5); });
+    { const s = spot(); if (s[3] > 820 && s[3] < 1500 && R() < .6) { const r = new THREE.Mesh(new THREE.BoxGeometry(14, .4, .25), MT.rune); r.position.set(s[0], s[1] + 1.5, s[2]); r.rotation.y = R() * 3; g.add(r); } }
+    inst('rib', MT.bone, 12, 1800, 3100, 3, (im, k, s) => { const z = 4 + R() * 7; place(im, k, s[0], s[1] - .5, s[2], R() * 6, z, z * 1.3, z); });
+    inst('crystal', MT.cr1, 10, 2900, 99999, 6, (im, k, s) => { const z = 1.5 + R() * 4; place(im, k, s[0], s[1] + z, s[2], R() * 3, z * .5, z * 2.6, z * .5, (R() - .5) * .8, (R() - .5) * .8); });
+    { const vl = []; for (let i = 0; i < 2; i++) { const s = spot(); if (s[3] > 2250 && s[3] < 2460 && s[4] < 3 && R() < .5) vent(g, s[0], s[1], s[2], 6 + R() * 10, vl); } smokeFor(g, vl, 50); }
+    inst('worm', MT.worm, 160, 3800, 99999, 3, (im, k, s) => { place(im, k, s[0], s[1] - .2, s[2], R() * 6, .7, 1 + R() * 3, .7, (R() - .5) * .3, (R() - .5) * .3); });
+    inst('anem', MT.glow, 50, 3800, 99999, 3, (im, k, s) => { place(im, k, s[0], s[1], s[2], R() * 6, 1.5 + R() * 2); }, [new THREE.Color(3.6, .3, 1.2), new THREE.Color(.3, 3.4, 2.6)]);
+    { const s = spot(); if (s[3] > 3800 && s[4] < 4 && R() < .5) { const h = 30 + R() * 40; const p = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2), std({ color: 0x0a0a10, roughness: .3, metalness: .8 })); p.position.set(s[0], s[1] + h / 2 - 2, s[2]); p.rotation.y = R() * 3; g.add(p); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.1, .3, 2.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(.3, 2.8, 3) })); b.position.set(s[0], s[1] + 4 + k * h / 4.5, s[2]); b.rotation.y = p.rotation.y; g.add(b); } } }
     // glowing growths clinging to the deep walls
     inst('anem', MT.glow, 40, 900, 99999, 999, (im, k, s) => { if (s[4] < 6) return false; place(im, k, s[0], s[1], s[2], R() * 6, 1 + R() * 2, 1 + R() * 2, 1 + R() * 2, (R() - .5) * 2, (R() - .5) * 2); }, glowPal);
     scene.add(g); return g;
@@ -268,6 +268,29 @@ export function buildWorld(scene) {
     const ol = new THREE.PointLight(0xffc890, 160, 60, 1.5); ol.position.set(0, -10, 14); O.add(ol);
     W.outpost = O;
   }
+  W.habitats = [];
+  for (const o of OUTPOSTS) {
+    if (!o.k) continue;
+    const G = new THREE.Group(); const gy = terrainH(o.x, o.z); G.position.set(o.x, gy, o.z); scene.add(G); W.habitats.push(G);
+    const steel = std({ color: 0x8a949c, metalness: .7, roughness: .45 }), yel = std({ color: 0xf2b705, roughness: .5, metalness: .3 });
+    const wc = document.createElement('canvas'); wc.width = 512; wc.height = 64; const g = wc.getContext('2d'); g.fillStyle = '#20262c'; g.fillRect(0, 0, 512, 64); for (let x = 8; x < 512; x += 32) { g.fillStyle = Math.random() < .85 ? '#ffd890' : '#3a4048'; g.fillRect(x, 18, 20, 28); }
+    const wt = new THREE.CanvasTexture(wc); wt.colorSpace = THREE.SRGBColorSpace; wt.wrapS = THREE.RepeatWrapping; wt.repeat.x = 3;
+    const winM = std({ map: wt, emissiveMap: wt, emissive: 0xffc080, emissiveIntensity: 2.2, roughness: .4, metalness: .5 });
+    for (const [dx, dz, r] of [[0, 0, 14], [-24, -6, 9], [22, -8, 10]]) {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), steel); dome.position.set(dx, 0, dz); G.add(dome);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.01, r * 1.01, 2.2, 28, 1, true), winM); band.position.set(dx, r * .35, dz); G.add(band);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(.7, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, .4, .3) })); top.position.set(dx, r + .4, dz); G.add(top);
+    }
+    for (const [dx, dz] of [[-12, -3], [12, -4]]) { const tb = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 12, 12), yel); tb.rotation.z = Math.PI / 2; tb.position.set(dx, 3, dz); G.add(tb); }
+    // tube to the dock and the docking ring
+    const dy = o.dock.y - gy, dz0 = o.dock.z - o.z;
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, dz0 - 26 - 10, 14), steel); tube.rotation.x = Math.PI / 2; tube.position.set(0, dy + 1.2, 10 + (dz0 - 26 - 10) / 2); G.add(tube);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1.4, dy, 8), yel); leg.position.set(0, dy / 2, dz0 - 30); G.add(leg);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.8, .5, 10, 30), yel); ring.position.set(0, dy + 1.5, dz0 - 6); G.add(ring);
+    const dl = new THREE.MeshBasicMaterial({ color: new THREE.Color(.5, 3.5, 1.5) }); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; const b = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), dl); b.position.set(Math.cos(a) * 4.8, dy + 1.5 + Math.sin(a) * 4.8, dz0 - 6); G.add(b); }
+    const sc = document.createElement('canvas'); sc.width = 512; sc.height = 128; const sg = sc.getContext('2d'); sg.fillStyle = '#0c1418'; sg.fillRect(0, 0, 512, 128); sg.fillStyle = '#ffc21a'; sg.font = 'bold 54px sans-serif'; sg.textAlign = 'center'; sg.fillText(o.name.toUpperCase(), 256, 84);
+    const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace; const sign = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), new THREE.MeshBasicMaterial({ map: st, color: new THREE.Color(1.8, 1.8, 1.8) })); sign.position.set(0, 16, 6); G.add(sign);
+  }
 
   // ---------- landmarks ----------
   const at = (o, x, y, z, rx = 0, ry = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.set(rx, ry, rz); return o; };
@@ -367,6 +390,7 @@ export function buildWorld(scene) {
     { let best = null, bd = 220; for (const g of W.landmarks) { const d = g.position.distanceTo(cam.position); if (d < bd) { bd = d; best = g; } }
       if (best) { const L = best.userData.L; lml.color.setHex(LCOL[L.kind]); lml.position.set(L.x, L.y + LH[L.kind], L.z); lml.intensity = (2400 * smooth(60, 900, -L.y) + 300) * (1 - smooth(140, 220, bd)); } else lml.intensity = 0; }
     W.outpost.visible = Math.hypot(OUTPOST.x - cam.position.x, OUTPOST.z - cam.position.z) < 700;
+    for (const h of W.habitats) h.visible = h.position.distanceTo(cam.position) < 650;
     W.beacon.visible = Math.sin(t * 4) > 0;
   };
   return W;

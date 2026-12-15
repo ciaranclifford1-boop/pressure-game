@@ -63,9 +63,10 @@ kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 
       <div><label for="callsign">Callsign</label><input id="callsign" maxlength="12" autocomplete="off"></div>
       <div><label for="crewcode">Crew code</label><input id="crewcode" maxlength="16" autocomplete="off"></div>
     </div>
+    <div id="lobby"><button id="newCrew" type="button">New private crew</button><button id="copyInvite" type="button">Copy invite link</button><span id="lobbyNote"></span></div>
     <button id="dive">DIVE IN <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h12M12 5l7 7-7 7" stroke="#141414" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
-    <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>G</kbd> claw arm</span><span><kbd>V</kbd> outside view</span></div>
-    <div class="hint">Co-op: friends who open this page and enter the same crew code board your sub. Up to 4 crew, with AI crewmates filling empty posts.</div>
+    <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>G</kbd> claw (solo)</span><span><kbd>B</kbd> release boss blood</span><span><kbd>V</kbd> outside view</span></div>
+    <div class="hint">Co-op: friends who open this page and enter the same crew code board your sub. Up to 4 crew: pilot, navigator, claw operator and two gunners. Share your invite link to bring friends aboard.</div>
     <div class="rot">Turn your phone sideways to play</div>
     <button id="reset">Reset saved progress</button>
   </div>
@@ -142,8 +143,10 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
     <div class="chip ts"><svg width="18" height="18" viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="12" rx="2" fill="#2a2f33" stroke="#ffc21a" stroke-width="2"/><path d="M2 9h16" stroke="#ffc21a" stroke-width="2"/></svg><b id="cargo">0/4</b></div>
     <div class="chip ts" id="depthChip"><b id="dchipT">0 m</b></div>
     <div class="chip small" id="netchip">Solo</div>
+    <button class="chip small" id="inviteBtn" type="button">Invite</button>
   </div>
   <div id="crew" class="ts"></div>
+  <div id="bossbar" hidden><div id="bossName"></div><div class="track"><div id="bossFill"></div></div></div>
   <div id="depth" class="ts"><div id="dbar"><div id="drate"></div><div id="dme"></div></div><div id="dval">0 m</div><div id="dzone"></div></div>
   <div id="status" class="ts">
     <div class="sbar"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 1C5 6 2 9 2 13a6 6 0 0012 0c0-4-3-7-6-12z" fill="#4fd8ff"/></svg><div class="track"><div id="flood"></div></div><b id="floodT">0%</b></div>
@@ -164,13 +167,23 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
 #tbtns button{width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(6,16,24,.55);font:800 15px 'Barlow Condensed',sans-serif;letter-spacing:.03em}
 #tbtns #bAct{background:rgba(255,194,26,.85);color:#141414;border-color:#ffc21a;width:70px;height:70px;font-size:19px}
 #tbtns #bClaw{background:rgba(255,194,26,.25);border-color:var(--y)}
+#tbtns #bBlood{background:rgba(255,40,60,.35);border-color:#ff4b4b;font-size:13px}
 #tbtns #bFire{background:rgba(95,227,255,.3);border-color:var(--c)}
 #tbtns button.pressed{filter:brightness(1.5)}
 #tmenu{position:absolute;right:max(16px,var(--sr));top:max(120px,calc(var(--st) + 110px));pointer-events:auto;width:44px;height:44px;border-radius:10px;background:var(--panel);border:1px solid rgba(255,255,255,.2)}
+#lobby{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+#lobby button{background:rgba(95,227,255,.12);border:1px solid rgba(95,227,255,.5);color:#cfefff;border-radius:8px;padding:8px 12px;font:700 13px 'Barlow',sans-serif;cursor:pointer}
+#lobbyNote{font-size:12px;color:#9fc6d6}
+#inviteBtn{cursor:pointer;border:1px solid rgba(95,227,255,.5);color:#cfefff;background:rgba(6,16,24,.6);pointer-events:auto;font:700 12px 'Barlow',sans-serif}
+#bossbar{position:fixed;left:50%;top:max(78px,calc(var(--st) + 70px));transform:translateX(-50%);width:min(460px,70vw);z-index:6;text-align:center;pointer-events:none}
+#bossName{font:800 20px/1 'Barlow Condensed',sans-serif;letter-spacing:.12em;color:#ff6b6b;text-shadow:0 0 12px rgba(255,40,40,.6);margin-bottom:6px}
+#bossbar .track{height:10px;border-radius:6px;background:rgba(40,0,0,.6);border:1px solid rgba(255,90,90,.6);overflow:hidden}
+#bossFill{height:100%;width:100%;background:linear-gradient(90deg,#ff2a3a,#ff8a4a);transition:width .2s}
+#cross.gun{width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid rgba(255,90,90,.9);border-radius:50%;background:none}
 </style>
 <div id="touch" hidden>
   <div id="stick"><div id="knob"></div></div>
-  <div id="tbtns"><button id="bView">VIEW</button><button id="bUp">▲</button><button id="bFire">FIRE</button><button id="bDn">▼</button><button id="bClaw">CLAW</button><button id="bAct">USE</button></div>
+  <div id="tbtns"><button id="bView">VIEW</button><button id="bUp">▲</button><button id="bFire">FIRE</button><button id="bDn">▼</button><button id="bClaw">CLAW</button><button id="bBlood">BLOOD</button><button id="bAct">USE</button></div>
 </div>
 
 <style>
@@ -199,7 +212,7 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
 #fade b{font:800 clamp(34px,7vw,60px)/1 'Barlow Condensed',sans-serif;color:#ff6b6b}#fade small{display:block;color:#cfe9f3;font-size:16px;margin-top:10px}
 #winov .panel{text-align:center;border-color:rgba(255,61,110,.5)}#winov h2{font:800 54px/1 'Barlow Condensed',sans-serif;color:#ff4d7d;margin:6px 0}
 </style>
-<div id="shop" class="ov" hidden><div class="panel" role="dialog" aria-label="Upgrades"><div class="phead"><h2>Upgrade bay</h2><span class="money" id="shopMoney"></span><button class="x" id="shopX" aria-label="Close">✕</button></div><div id="shopList"></div></div></div>
+<div id="shop" class="ov" hidden><div class="panel" role="dialog" aria-label="Upgrades"><div class="phead"><h2 id="shopTitle">Shipwright</h2><span class="money" id="shopMoney"></span><button class="x" id="shopX" aria-label="Close">✕</button></div><div id="shopList"></div></div></div>
 <div id="mapov" class="ov" hidden><div class="panel"><canvas id="mapc" width="1000" height="1000"></canvas><div id="mapside"><h2 style="font:800 28px/1 'Barlow Condensed',sans-serif;color:var(--g);margin:0">Sonar chart</h2><p style="font-size:13px;color:#9fc6d6;font-weight:500;margin:0">Ping to reveal treasure, creatures and landmarks within 400 m. Tap the chart to set a waypoint.</p><button class="bigbtn" id="pingBtn">PING</button><button class="bigbtn" id="wpClear">Clear waypoint</button><button class="bigbtn" id="mapClose">Leave station</button><div class="legend"><span><i style="background:#ffc21a"></i>Treasure</span><span><i style="background:#ff4b4b"></i>Creature</span><span><i style="background:#5fe3ff"></i>Outpost</span><span><i style="background:#fff"></i>Waypoint</span></div></div></div></div>
 <div id="fade"><div><b id="fadeT">THE SEA TOOK HER</b><small id="fadeS">Cargo lost. The crew was pulled back to the outpost.</small></div></div>
 <div id="winov" class="ov" hidden><div class="panel"><small style="color:#9fc6d6;letter-spacing:.14em">EXPEDITION COMPLETE</small><h2>The Abyss Heart is yours</h2><p style="color:#cfe9f3;font-weight:500">You hauled the deepest treasure in the trench back to Outpost 7. The ocean is still full of salvage — keep diving.</p><button class="bigbtn" id="winX" style="background:var(--y);color:#141414;max-width:240px">KEEP DIVING</button></div></div>

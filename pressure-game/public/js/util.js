@@ -18,9 +18,25 @@ export function noise(x, y) {
 export function fbm(x, y, o = 4) { let s = 0, a = 1, f = 1, n = 0; for (let i = 0; i < o; i++) { s += noise(x * f, y * f) * a; n += a; a *= 0.5; f *= 2.03; } return s / n; }
 
 // ---------- World: a vast ocean pit. Terraced shelves separated by sheer walls, down to ~10,900 m ----------
-export const WORLD = { x0: -2700, x1: 2700, z0: -2700, z1: 2700 };
-// [radius from the pit centre, depth]; short radius spans are cliff walls
-const PROF = [[2700, -18], [2500, -22], [1990, -75], [1910, -165], [1640, -245], [1575, -520], [1290, -650], [1205, -1260], [940, -1460], [835, -2700], [580, -3150], [455, -5300], [270, -5750], [170, -10600], [125, -10850], [0, -10900]];
+
+// ---------- World: a vast terraced pit — 15 levels, each a shelf, separated by cliff walls ----------
+export const LEVELS = [
+  { name: 'Sunlit Shallows', d: 40 }, { name: 'Coral Reach', d: 110 }, { name: 'Kelp Shelf', d: 200 }, { name: 'Kelp Deeps', d: 320 },
+  { name: 'Wreck Shelf', d: 470 }, { name: 'Ship Graveyard', d: 650 }, { name: 'Sunken Ruins', d: 870 }, { name: 'Drowned City', d: 1130 },
+  { name: 'Temple Steps', d: 1450 }, { name: 'Abyssal Plain', d: 1850 }, { name: 'Vent Fields', d: 2350 }, { name: 'Crystal Hollows', d: 3000 },
+  { name: 'Hadal Ledge', d: 3900 }, { name: 'The Black Wall', d: 5200 }, { name: 'Challenger Deep', d: 10900 }];
+const SHELF_W = [260, 200, 180, 170, 160, 150, 140, 130, 120, 110, 100, 95, 90, 85];
+const PROF = [[2900, -12]];
+{
+  let r = 2700;
+  LEVELS.forEach((L, i) => {
+    L.top = i ? LEVELS[i - 1].d + 8 : 0;
+    PROF.push([r, -(i ? L.d * .93 : 18)]); L.r1 = r;
+    if (i < LEVELS.length - 1) { const r2 = r - SHELF_W[i]; PROF.push([r2, -L.d]); L.r0 = r2; r = r2 - (i === 13 ? 120 : 40); }
+    else { PROF.push([r * .4, -L.d + 25], [0, -L.d]); L.r0 = 0; }
+  });
+}
+export const WORLD = { x0: -2900, x1: 2900, z0: -2900, z1: 2900 };
 export function baseDepth(r) {
   if (r >= PROF[0][0]) return PROF[0][1];
   for (let i = 0; i < PROF.length - 1; i++) {
@@ -29,73 +45,99 @@ export function baseDepth(r) {
   }
   return PROF[PROF.length - 1][1];
 }
-export const OUTPOST = { x: 0, z: -2250 };
-export const DOCK = { x: 0, y: -18, z: -2214, yaw: Math.PI };
-export function terrainH(x, z) {
-  const r0 = Math.hypot(x, z), ang = Math.atan2(z, x);
-  const r = r0 + fbm(Math.cos(ang) * 3 + 11, Math.sin(ang) * 3 + r0 * .002, 3) * 55 * smooth(120, 420, r0);
-  let h = baseDepth(r); const dep = -h; const amp = Math.min(40, 12 + dep * .006) * (.3 + .7 * smooth(60, 200, r0));
-  h += fbm(x * .006 + 3.1, z * .006, 5) * amp * 1.6;
-  h += (1 - Math.abs(noise(x * .025, z * .025))) * amp * .3 - amp * .15;
-  // strata ledges on the walls
-  h += Math.sin(h * .06) * Math.min(8, dep * .004);
-  const ax = Math.max(Math.abs(x), Math.abs(z)); if (ax > 2550) h += (ax - 2550) * .6;
-  const od = Math.hypot(x - OUTPOST.x, z - OUTPOST.z); if (od < 80) h = lerp(-34 + fbm(x * .05, z * .05, 2) * 3, h, smooth(40, 80, od));
-  return Math.min(h, -4);
-}
-export const ZONES = [
-  { name: 'Sunlit Shallows', d: 0 }, { name: 'Kelp Shelf', d: 150 }, { name: 'Wreck Shelf', d: 480 },
-  { name: 'Sunken Ruins', d: 1150 }, { name: 'Abyssal Plain', d: 2600 }, { name: 'Hadal Ledge', d: 5200 }, { name: 'Challenger Deep', d: 9500 }];
-export const zoneOf = d => { let z = 0; for (let i = 0; i < ZONES.length; i++) if (d >= ZONES[i].d) z = i; return z; };
+export const levelOf = d => { let z = 0; for (let i = 0; i < LEVELS.length; i++) if (d >= LEVELS[i].top) z = i; return z; };
+export const ZONES = LEVELS.map(L => ({ name: L.name, d: L.top }));
+export const zoneOf = levelOf;
 export const atm = d => 1 + d / 10.06;
 const polar = (r, a) => [Math.cos(a) * r, Math.sin(a) * r];
+// outposts every three levels, all on the north face of the pit
+export const OUTPOSTS = [0, 3, 6, 9, 12].map((lv, k) => {
+  const L = LEVELS[lv]; const rm = (L.r0 + L.r1) / 2 + 20; const [x, z] = polar(rm, -Math.PI / 2);
+  return { k, lv, name: k ? `Outpost ${['', 'Kelpline', 'Anchor Deep', 'Black Spire', 'Last Light'][k]}` : 'Outpost 7', x: 0, z: z - 48, dock: { x: 0, y: -L.d + (k ? 16 : 22), z, yaw: Math.PI } };
+});
+export const OUTPOST = { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z };
+export const DOCK = OUTPOSTS[0].dock;
+export function terrainH(x, z) {
+  const r0 = Math.hypot(x, z), ang = Math.atan2(z, x);
+  const r = r0 + fbm(Math.cos(ang) * 3 + 11, Math.sin(ang) * 3 + r0 * .002, 3) * 45 * smooth(120, 420, r0);
+  let h = baseDepth(r); const dep = -h; const amp = Math.min(30, 10 + dep * .005) * (.3 + .7 * smooth(60, 200, r0));
+  h += fbm(x * .006 + 3.1, z * .006, 5) * amp * 1.5;
+  h += (1 - Math.abs(noise(x * .025, z * .025))) * amp * .3 - amp * .15;
+  h += Math.sin(h * .06) * Math.min(6, dep * .003);
+  const ax = Math.max(Math.abs(x), Math.abs(z)); if (ax > 2750) h += (ax - 2750) * .6;
+  for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 - (o.k ? 0 : 0) + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
+  return Math.min(h, -4);
+}
 
 // ---------- Sub interior (local coords; floor y=0, forward = -z) ----------
 export const SUBI = { hw: 2.2, h: 3, z0: -6.6, z1: 10, bulk: [-2.2, 3.8] };
-export const SEAT = { pilot: { x: -0.9, z: -4.35, y: 1.22 }, nav: { x: 1.05, z: -4.2, y: 1.22 }, claw: { x: 1.15, z: 0.15, y: 1.22 } };
-export const TERMINAL = { x: -1.9, z: 0.8 };
+export const SEAT = {
+  pilot: { x: -0.9, z: -4.35, yaw: 0 }, nav: { x: 1.05, z: -4.2, yaw: 0 }, claw: { x: 1.15, z: 0.15, yaw: -Math.PI / 2 },
+  tl: { x: -1.35, z: 0.8, yaw: Math.PI / 2 }, tr: { x: 1.3, z: 2.2, yaw: -Math.PI / 2 }
+};
+export const SEATS = ['pilot', 'nav', 'claw', 'tl', 'tr'];
+export const SEAT_NAME = { pilot: 'Pilot', nav: 'Navigator', claw: 'Claw', tl: 'Port gunner', tr: 'Starboard gunner' };
 export const HOLO = { x: -1.15, z: 2.7 };
+// turret mounts on the hull (local), side -1 = port, +1 = starboard
+export const TURRETS = [{ side: -1, pos: [-3.05, 3.0, 0.6], seat: 'tl' }, { side: 1, pos: [3.05, 3.0, 0.6], seat: 'tr' }];
+export const turretBaseYaw = side => side < 0 ? Math.PI / 2 : -Math.PI / 2;
 export const COLL = [
   [-2.3, 2.3, -6.8, -5.55],
   [-1.4, -0.4, -4.85, -3.85], [0.55, 1.55, -4.7, -3.7],
   [-2.3, -0.78, -2.35, -2.05], [0.78, 2.3, -2.35, -2.05],
   [-2.3, -0.78, 3.65, 3.95], [0.78, 2.3, 3.65, 3.95],
-  [-2.3, -1.7, 0.3, 1.3], [1.7, 2.3, 1.1, 3.3], [1.8, 2.3, -1.6, -0.8],
+  [-2.3, -1.75, 0.3, 1.3], [1.75, 2.3, 1.6, 2.8], [1.8, 2.3, -1.6, -0.8],
   [1.72, 2.3, -0.45, 0.75], [0.85, 1.5, -0.18, 0.48], [-1.65, -0.65, 2.25, 3.15],
-  [-0.95, 0.95, 7.25, 9.15], [-2.3, -0.95, 4.3, 7.0], [1.35, 2.3, 4.9, 7.6], [-2.3, 2.3, 9.7, 10.4]
+  [-0.95, 0.95, 7.05, 8.95], [-2.3, -0.95, 4.3, 7.0], [1.35, 2.3, 4.9, 7.6], [-0.4, 0.4, -1.45, -0.95],
+  [-2.3, -0.6, 9.7, 10.4], [0.6, 2.3, 9.7, 10.4]
 ];
+// the outpost interior, reached through the rear hatch while docked (same local frame, behind the sub)
+export const STATION = { hw: 5, z0: 13.5, z1: 26, sell: { x: 3.3, z: 19.5, r: 1.5 }, ship: { x: -4.0, z: 17.2 }, bait: { x: -4.0, z: 22.6 } };
+const SCOLL = [[4.3, 5.1, 17.8, 21.2], [-5.1, -4.5, 16.5, 18], [-5.1, -4.5, 21.9, 23.3]];
 export const LEAK_SLOTS = [
   [-2.17, 1.9, -3.2, 1, 0, 0], [2.17, 1.1, -3.0, -1, 0, 0], [0.4, 2.97, -3.6, 0, -1, 0],
   [-2.17, 1.2, -1.2, 1, 0, 0], [2.17, 2.3, -0.2, -1, 0, 0], [-2.17, 2.3, 2.9, 1, 0, 0],
   [2.17, 1.9, 3.5, -1, 0, 0], [-0.6, 2.97, 1.4, 0, -1, 0], [-2.17, 2.3, 8.5, 1, 0, 0],
   [2.17, 1.7, 8.7, -1, 0, 0], [0.9, 2.97, 5.6, 0, -1, 0], [-2.17, 0.7, 7.6, 1, 0, 0]];
-export function collide(p, r) {
-  p.x = clamp(p.x, -SUBI.hw + r, SUBI.hw - r); p.z = clamp(p.z, SUBI.z0 + 0.9 + r, SUBI.z1 - r);
-  for (const [x0, x1, z0, z1] of COLL) {
+function pushOut(p, r, list) {
+  for (const [x0, x1, z0, z1] of list) {
     if (p.x > x0 - r && p.x < x1 + r && p.z > z0 - r && p.z < z1 + r) {
       const dl = p.x - (x0 - r), dr = (x1 + r) - p.x, df = p.z - (z0 - r), db = (z1 + r) - p.z;
       const m = Math.min(dl, dr, df, db);
       if (m === dl) p.x = x0 - r; else if (m === dr) p.x = x1 + r; else if (m === df) p.z = z0 - r; else p.z = z1 + r;
     }
   }
+}
+// open = docked: the rear hatch leads into the outpost
+export function collide(p, r, open = false) {
+  if (open && p.z > 9.6) {
+    if (p.z < STATION.z0) p.x = clamp(p.x, -0.7 + r, 0.7 - r); else p.x = clamp(p.x, -STATION.hw + r, STATION.hw - r);
+    p.z = clamp(p.z, 9.4, STATION.z1 - r); pushOut(p, r, SCOLL);
+    if (p.z < 10.6) pushOut(p, r, COLL.slice(-2));
+    return p;
+  }
+  p.x = clamp(p.x, -SUBI.hw + r, SUBI.hw - r);
+  p.z = clamp(p.z, SUBI.z0 + 0.9 + r, open && Math.abs(p.x) < 0.6 - r + .05 ? 14 : SUBI.z1 - r);
+  pushOut(p, r, COLL);
   return p;
 }
-export const roomOf = z => z < -2.2 ? 0 : z < 3.8 ? 1 : 2;
-// claw: rest position of the claw head in sub-local coords (under the belly)
+export const inStation = p => p.z > 10.2;
 export const CLAW = { rest: [0, -2.3, -3.4], R: 13 };
 
 // ---------- Economy ----------
-export const UPK = ['hull', 'eng', 'lights', 'cannon', 'pumps', 'cargo', 'claw', 'ballast'];
+export const UPK = ['hull', 'eng', 'lights', 'cannon', 'pumps', 'cargo', 'claw', 'ballast', 'turret'];
 export const UPG = {
-  hull: { name: 'Hull plating', desc: 'Crush depth', vals: [260, 800, 2000, 5000, 11200], cost: [1200, 6000, 30000, 120000], fmt: v => v.toLocaleString('en-GB') + ' m' },
+  hull: { name: 'Hull plating', desc: 'Survive the next level down — needs that level’s boss trophy', vals: LEVELS.map(L => L.d + 60), cost: LEVELS.slice(1).map((_, i) => Math.round(300 * Math.pow(1.75, i) / 10) * 10), fmt: v => v.toLocaleString('en-GB') + ' m', trophy: true },
   ballast: { name: 'Ballast tanks', desc: 'How fast you sink and rise', vals: [8, 16, 28, 45, 70], cost: [900, 5000, 22000, 90000], fmt: v => v + ' m/s' },
   eng: { name: 'Engines', desc: 'Top speed', vals: [10, 14, 19, 25, 32], cost: [800, 4000, 18000, 70000], fmt: v => v + ' m/s' },
+  turret: { name: 'Side turrets', desc: 'Turret damage and fire rate', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [700, 3500, 16000, 65000], fmt: v => v.toFixed(1) + '×' },
+  cannon: { name: 'Bow cannon', desc: 'Pilot’s forward gun', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [800, 4000, 18000, 70000], fmt: v => v.toFixed(1) + '×' },
   lights: { name: 'Floodlights', desc: 'Light range in the dark', vals: [60, 90, 130, 180, 240], cost: [600, 3000, 14000, 60000], fmt: v => v + ' m' },
-  cannon: { name: 'Pulse cannon', desc: 'Damage and fire rate', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [800, 4000, 18000, 70000], fmt: v => v.toFixed(1) + '×' },
   pumps: { name: 'Bilge pumps', desc: 'Drains flood water', vals: [0.004, 0.009, 0.015, 0.022, 0.03], cost: [600, 3000, 14000, 50000], fmt: v => (v * 100).toFixed(1) + '%/s' },
   cargo: { name: 'Storage hold', desc: 'Rack space in the hold — big finds take more room', vals: [6, 10, 16, 24, 36], cost: [500, 3000, 15000, 60000], fmt: v => v + ' spaces' },
   claw: { name: 'Claw arm', desc: 'Cable length and winch speed', vals: [25, 40, 60, 80, 110], cost: [600, 3000, 14000, 50000], fmt: v => v + ' m' },
 };
+export const SHOP_ORDER = ['hull', 'ballast', 'eng', 'turret', 'cannon', 'lights', 'pumps', 'cargo', 'claw'];
 export const TTYPE = {
   crate: { name: 'Salvage crate', base: 140, w: 1, glow: 0xffc23a },
   amphora: { name: 'Ancient amphora', base: 220, w: 1, glow: 0xffa860 },
@@ -110,77 +152,86 @@ export const TTYPE = {
   fossil: { name: 'Leviathan fossil', base: 22000, w: 2.6, glow: 0xffefd0 },
   relic: { name: 'Alien relic', base: 48000, w: 1.8, glow: 0x5fffd2 },
   heart: { name: 'The Abyss Heart', base: 250000, w: 3, glow: 0xff3d6e },
+  trophy: { name: 'Boss trophy', base: 0, w: 2, glow: 0xff3a3a },
 };
 export const TKEYS = Object.keys(TTYPE);
-// how much rack space each kind of find takes in the hold
-export const TSIZE = { crate: 1, amphora: 1, chest: 2, pearl: 2, safe: 2, bell: 2, idol: 2, mask: 1, head: 4, crystal: 2, fossil: 4, relic: 2, heart: 4 };
+export const TSIZE = { crate: 1, amphora: 1, chest: 2, pearl: 2, safe: 2, bell: 2, idol: 2, mask: 1, head: 4, crystal: 2, fossil: 4, relic: 2, heart: 4, trophy: 2 };
 export const holdUsed = cg => cg.reduce((s, c) => s + (TSIZE[TKEYS[c[0]]] || 1), 0);
-const ZT = [[['crate', 3], ['amphora', 2]], [['chest', 3], ['pearl', 2]], [['safe', 2], ['bell', 2], ['chest', 1]], [['idol', 3], ['mask', 2], ['head', 1]], [['crystal', 3], ['fossil', 2]], [['relic', 2], ['fossil', 1], ['crystal', 1]], [['relic', 1]]];
-// shelves: radius bands that hold treasure (rim → floor)
-const SHELF = [[2000, 2480], [1660, 1890], [1300, 1560], [950, 1190], [590, 820], [285, 440], [0, 150]];
+const ZT = [[['crate', 3], ['amphora', 2]], [['crate', 2], ['amphora', 3]], [['chest', 3], ['pearl', 2]], [['chest', 2], ['pearl', 3]], [['safe', 2], ['bell', 2], ['chest', 1]], [['safe', 3], ['bell', 2]],
+  [['idol', 3], ['mask', 2]], [['idol', 2], ['mask', 2], ['head', 1]], [['mask', 2], ['head', 2]], [['crystal', 3], ['fossil', 1]], [['crystal', 2], ['fossil', 2]], [['crystal', 3], ['fossil', 2]], [['relic', 2], ['fossil', 1]], [['relic', 3]], [['relic', 1]]];
 export const CTYPE = {
   eel: { name: 'Glow eel', hp: 3, speed: 13, r: 2.2, dmg: 1, bounty: 150, dmin: 120, w: 3 },
   shark: { name: 'Ripjaw', hp: 6, speed: 15, r: 3.2, dmg: 2, bounty: 500, dmin: 450, w: 3 },
   angler: { name: 'Lanternmaw', hp: 9, speed: 12, r: 3.4, dmg: 2, bounty: 1800, dmin: 1100, w: 3 },
   levi: { name: 'Leviathan', hp: 30, speed: 17, r: 7, dmg: 3, bounty: 12000, dmin: 2600, w: 1 },
+  piranha: { name: 'Piranha', hp: 2, speed: 18, r: 1.1, dmg: 1, bounty: 20, dmin: 99999, w: 0 },
 };
 export const CTYPES = Object.keys(CTYPE);
+// one boss guards the way to each level below the first; beat it to earn the trophy the hull upgrade needs
+export const BOSSES = [
+  { name: 'Bloodjaw', kind: 'shark', s: 2.0, hp: 30, n: 1 }, { name: 'Razor Swarm', kind: 'piranha', s: 1, hp: 2, n: 14 },
+  { name: 'The Coil', kind: 'eel', s: 2.2, hp: 70, n: 1 }, { name: 'Old Lantern', kind: 'angler', s: 2.0, hp: 110, n: 1 },
+  { name: 'Red Tide', kind: 'piranha', s: 1.2, hp: 4, n: 22 }, { name: 'Ironjaw', kind: 'shark', s: 3.0, hp: 190, n: 1 },
+  { name: 'Mother Eel', kind: 'eel', s: 3.4, hp: 260, n: 1 }, { name: 'Gloom Queen', kind: 'angler', s: 3.0, hp: 340, n: 1 },
+  { name: 'Bone Swarm', kind: 'piranha', s: 1.5, hp: 9, n: 30 }, { name: 'The Wyrm', kind: 'levi', s: 1.0, hp: 560, n: 1 },
+  { name: 'Abyss Maw', kind: 'angler', s: 4.5, hp: 720, n: 1 }, { name: 'Night Swarm', kind: 'piranha', s: 1.8, hp: 16, n: 40 },
+  { name: 'Elder Leviathan', kind: 'levi', s: 1.4, hp: 1100, n: 1 }, { name: 'The Deep King', kind: 'levi', s: 2.0, hp: 1800, n: 1 },
+];
+export const bloodCost = tier => Math.round(120 * Math.pow(1.7, tier) / 10) * 10;
 
-export const LANDMARKS = [
-  { name: 'Coral Arch', r: 2160, a: -1.32, kind: 'arch' }, { name: 'Sunken Seaplane', r: 2300, a: -1.95, kind: 'plane' },
-  { name: 'Kelp Cathedral', r: 1770, a: -1.42, kind: 'kelpring' }, { name: 'The Sunken Galleon', r: 1430, a: -1.72, kind: 'galleon' },
-  { name: 'Ironclad Graveyard', r: 1420, a: -.95, kind: 'ironclad' }, { name: 'Gate of the Drowned King', r: 1070, a: -1.5, kind: 'gate' },
-  { name: 'Temple of Tides', r: 1060, a: -2.35, kind: 'temple' }, { name: 'Whale Fall', r: 700, a: -1.2, kind: 'whale' },
-  { name: 'Vent Fields', r: 700, a: -2.05, kind: 'vents' }, { name: 'Crystal Spires', r: 690, a: -.45, kind: 'crystals' },
-  { name: 'The Monolith', r: 360, a: -1.6, kind: 'monolith' }, { name: 'Heart of the Abyss', r: 0, a: 0, kind: 'heartsite' },
-].map((l, i) => { const [x, z] = polar(l.r, l.a); return { ...l, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 }; });
+const LM = [['Coral Arch', 0, 'arch', -1.2], ['Sunken Seaplane', 1, 'plane', -1.95], ['Kelp Cathedral', 2, 'kelpring', -1.3], ['The Sunken Galleon', 4, 'galleon', -1.85],
+  ['Ironclad Graveyard', 5, 'ironclad', -1.05], ['Gate of the Drowned King', 6, 'gate', -1.4], ['Temple of Tides', 8, 'temple', -2.0], ['Whale Fall', 9, 'whale', -1.15],
+  ['Vent Fields', 10, 'vents', -1.9], ['Crystal Spires', 11, 'crystals', -1.3], ['The Monolith', 13, 'monolith', -1.75], ['Heart of the Abyss', 14, 'heartsite', 0]];
+export const LANDMARKS = LM.map(([name, lv, kind, a], i) => {
+  const L = LEVELS[lv]; const r = kind === 'heartsite' ? 0 : (L.r0 + L.r1) / 2; const [x, z] = polar(r, a);
+  return { name, kind, lv, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 };
+});
 
-// treasure is regenerated (new positions) each time the seabed is picked over: gen = generation
 export const TREASURES = [];
 export let HEART = 0;
 export function genTreasures(gen = 0) {
   TREASURES.length = 0; const r = rng(4242 + gen * 977); let id = 0;
   const pick = list => { const tw = list.reduce((s, x) => s + x[1], 0); let v = r() * tw; for (const [t, w] of list) { v -= w; if (v <= 0) return t; } return list[0][0]; };
-  const add = (type, x, z) => { const y = terrainH(x, z); TREASURES.push({ id: id++, type, x, y, z, rot: r() * 6.28, value: Math.round(TTYPE[type].base * (.85 + r() * .4) / 10) * 10 }); };
-  const counts = [10, 10, 10, 9, 8, 6, 3];
-  SHELF.forEach(([r0, r1], zi) => {
-    for (let i = 0; i < counts[zi]; i++) {
+  const add = (type, x, z, lv) => { const y = terrainH(x, z); TREASURES.push({ id: id++, type, x, y, z, rot: r() * 6.28, value: Math.round(TTYPE[type].base * (.85 + r() * .4) * (1 + lv * .12) / 10) * 10 }); };
+  const counts = [7, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 4, 4, 3];
+  LEVELS.forEach((L, lv) => {
+    for (let i = 0; i < counts[lv]; i++) {
       let x, z, k = 0;
-      do { const a = r() < .7 ? -2.6 + r() * 2.3 : r() * 6.283; const rr = r0 + 15 + r() * (r1 - r0 - 30); [x, z] = polar(rr, a); k++; } while (Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < 140 && k < 30);
-      add(pick(ZT[zi]), x, z);
+      do { const a = r() < .75 ? -2.7 + r() * 2.4 : r() * 6.283; const rr = L.r0 + 12 + r() * (L.r1 - L.r0 - 30); [x, z] = polar(Math.max(rr, 10), a); k++; } while (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 120) && k < 30);
+      add(pick(ZT[lv]), x, z, lv);
     }
   });
-  for (const l of LANDMARKS) { if (l.kind === 'heartsite') continue; const zi = zoneOf(-l.y); const a = r() * 6.28, d = 12 + r() * 16; add(pick(ZT[Math.min(zi, 6)]), l.x + Math.cos(a) * d, l.z + Math.sin(a) * d); }
-  add('heart', 9, 6); HEART = TREASURES.length - 1;
+  for (const l of LANDMARKS) { if (l.kind === 'heartsite') continue; const a = r() * 6.28, d = 12 + r() * 16; add(pick(ZT[l.lv]), l.x + Math.cos(a) * d, l.z + Math.sin(a) * d, l.lv); }
+  add('heart', 9, 6, 14); HEART = TREASURES.length - 1;
   return TREASURES;
 }
 genTreasures(0);
 
 export const OBJ = [
   { t: 'Take the helm', h: 'Walk to the cockpit and sit in the pilot seat' },
-  { t: 'Dive to 40 m', h: 'Hold Shift (or ▼) to sink' },
+  { t: 'Dive to 30 m', h: 'Hold Shift (or ▼) to sink' },
   { t: 'Find treasure with sonar', h: 'Navigator seat → PING. Treasure is rare — search wide' },
-  { t: 'Salvage a treasure with the claw', h: 'Hover over it, press G (CLAW), lower, grab, reel in', c: 'sal', n: 1 },
-  { t: 'Sell your haul', h: 'Follow the OUTPOST marker home and dock' },
-  { t: 'Buy an upgrade', h: 'Hull plating lets you go deeper; ballast makes you sink faster' },
-  { t: 'Go over the edge', h: 'Drop off the rim wall onto the Kelp Shelf, past 150 m' },
-  { t: 'Discover a landmark', h: 'Strange things lie on every shelf', c: 'disc', n: 1 },
-  { t: 'Reach the Wreck Shelf', h: 'Past 480 m — hull Mk II' },
-  { t: 'Reach the Sunken Ruins', h: 'Past 1,150 m — hull Mk III' },
-  { t: 'Recover an idol or golden mask', h: 'They lie among the ruins', c: 'idols', n: 1 },
-  { t: 'Reach the Abyssal Plain', h: 'Past 2,600 m — hull Mk IV' },
-  { t: 'Descend to the Hadal Ledge', h: 'Past 5,200 m — hull Mk V' },
-  { t: 'Touch the bottom of the world', h: 'The Challenger Deep, about 10,900 m' },
+  { t: 'Salvage a treasure with the claw', h: 'Claw seat (or G at the helm when solo): lower, grab, reel in' },
+  { t: 'Sell it at the outpost', h: 'Dock, walk out the rear hatch, carry it to the trade counter' },
+  { t: 'Buy boss blood', h: 'At the bait counter inside the outpost' },
+  { t: 'Summon and defeat the boss', h: 'Out in open water, pilot presses B to release the blood. Man the turrets!' },
+  { t: 'Upgrade the hull with the trophy', h: 'Claw the trophy aboard, dock, and visit the Shipwright' },
+  { t: 'Reach level 3', h: 'Every level down needs a stronger hull — and a boss trophy' },
+  { t: 'Reach level 4 — the next outpost', h: 'Outposts sit on every third level' },
+  { t: 'Reach level 7', h: 'Anchor Deep outpost' },
+  { t: 'Reach level 10', h: 'Black Spire outpost' },
+  { t: 'Reach level 13', h: 'Last Light outpost' },
+  { t: 'Reach the Challenger Deep', h: 'Level 15 — nearly 11 km down' },
   { t: 'Recover the Abyss Heart', h: 'It lies at the very centre of the pit floor' },
-  { t: 'Bring the Heart home', h: 'Haul it 11 km back up and sell it at the outpost' },
+  { t: 'Bring the Heart home', h: 'Carry it to any outpost’s trade counter' },
   { t: 'Free dive', h: 'Salvage, discover and go deeper' },
 ];
 export function objDone(i, S, d) {
-  const s = S.st;
+  const s = S.st, lv = levelOf(d);
   switch (i) {
-    case 0: return !!S.pi; case 1: return d >= 40; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
-    case 5: return s.buys > 0; case 6: return d >= 150; case 7: return (s.disc || 0) >= 1; case 8: return d >= 480;
-    case 9: return d >= 1150; case 10: return s.idols >= 1; case 11: return d >= 2600; case 12: return d >= 5200; case 13: return d >= 10500;
+    case 0: return !!S.pi; case 1: return d >= 30; case 2: return (S.pg && S.pg[0] > 0) || s.sal >= 1; case 3: return s.sal >= 1; case 4: return s.sold > 0;
+    case 5: return (s.blood || 0) > 0; case 6: return (s.bosses || 0) > 0; case 7: return S.up[0] >= 1;
+    case 8: return lv >= 2; case 9: return lv >= 3; case 10: return lv >= 6; case 11: return lv >= 9; case 12: return lv >= 12; case 13: return lv >= 14;
     case 14: return !!s.heart; case 15: return !!s.win;
   }
   return false;
