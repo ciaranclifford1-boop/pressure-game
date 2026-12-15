@@ -71,15 +71,16 @@ export function terrainH(x, z) {
   if (x > 0 && x < XL) {
     const i = levelAtX(x, z), L = LEVELS[i], range = Math.max(30, L.d - L.prev);
     const cx = x - (i ? cliffShift(z, i) : 0); const onPlat = i ? smooth(L.x0 + L.cw * .6, L.x0 + L.cw + 120, cx) : 1;
-    // broad rolling hills and long ridges — always shallower than the level floor
-    // keep plenty of open water: hills never rise more than ~35% of the way to the surface, and stay low around outposts
+    // the level depth is the deepest the floor goes — rolling hills, long ridges, mounds and the odd towering seamount rise above it
     let od = 1e9; for (const o of OUTPOSTS) od = Math.min(od, Math.hypot(x - o.x, z - o.z));
-    const minD = i ? L.prev + range * .45 : 60; const cap = Math.max(0, Math.min(bd * .35, 110, bd - minD)) * (.25 + .75 * smooth(250, 900, od));
-    const hills = (fbm(x * .0012 + i * 5.3, z * .0012, 4) * .5 + .5) * Math.min(cap, range * .45 + 18);
-    const ridge = Math.pow(1 - Math.abs(noise(x * .0007 + 40, z * .0009)), 4) * Math.min(cap * .6, range * .3 + 10);
-    // trenches that cut down to the true floor depth
-    const trench = Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8) * (bd - plateau(L, 0)) * .9;
-    h += (hills + ridge) * onPlat * (1 - smooth(.3, 1, Math.pow(1 - Math.abs(noise(x * .0009 - 7, z * .0011 + 3)), 8))) + trench * 0;
+    const A = Math.min(320, Math.max(95, L.d * .5)), near = .2 + .8 * smooth(250, 900, od);
+    const roll = Math.pow(fbm(x * .0009 + i * 5.3, z * .0009, 4) * .5 + .5, 1.4);
+    const ridge = Math.pow(1 - Math.abs(noise(x * .0011 + 40, z * .0013)), 5);
+    const mound = Math.pow(1 - Math.abs(noise(x * .0025 + 9, z * .0025 - 4)), 3) * (fbm(x * .004, z * .004, 2) * .5 + .5);
+    const seamount = smooth(.35, .8, noise(x * .00045 + i * 2.1, z * .00045 + 7));
+    const valley = Math.pow(1 - Math.abs(noise(x * .0008 - 7, z * .001 + 3)), 10);
+    const rise = Math.min(A * (.55 * roll + .35 * ridge + .25 * mound + .9 * seamount) * (1 - valley * .95) * onPlat * near, bd - 30);
+    h += Math.max(0, rise);
   }
   const amp = Math.min(30, 10 + dep * .005);
   h += fbm(x * .006 + 3.1, z * .006, 5) * amp * 1.4;

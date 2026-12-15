@@ -24,7 +24,7 @@ const DPR = Math.min(window.devicePixelRatio || 1, isTouch ? 1.35 : 1.5);
 renderer.setPixelRatio(DPR); renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x1878a0, .01);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 1000); scene.add(camera);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 1500); scene.add(camera);
 const pmrem = new THREE.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .5;
 const hemi = new THREE.HemisphereLight(0x9fe6ff, 0x24353a, 1.2); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xcff4ff, 2); sun.position.set(30, 100, 20); scene.add(sun);
@@ -818,7 +818,7 @@ function updateEnv(dt, t) {
   const d = clamp(-camera.position.y, 0, 12000);
   let i = 0; while (i < FOG.length - 2 && d > FOG[i + 1][0]) i++;
   fogC.copy(FOG[i][1]).lerp(FOG[i + 1][1], clamp((d - FOG[i][0]) / (FOG[i + 1][0] - FOG[i][0]), 0, 1));
-  scene.fog.color.copy(fogC); scene.fog.density = lerp(.0085, .0135, smooth(0, 2500, d));
+  scene.fog.color.copy(fogC); scene.fog.density = lerp(.0058, .0105, smooth(0, 2500, d));
   U.fogC.value.copy(fogC); U.fogD.value = scene.fog.density;
   const sh = 1 - smooth(0, 460, d);
   const dark = smooth(300, 2800, d); hemi.intensity = .75 * sh + .16 * (1 - dark) + .01; sun.intensity = 1.0 * (1 - smooth(0, 180, d));

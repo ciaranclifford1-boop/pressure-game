@@ -155,7 +155,7 @@ export function buildWorld(scene) {
     const LV = (a2, b2) => [LEVELS[a2].top - 25, LEVELS[b2].d + 40];
     const [K0, K1] = LV(0, 3), [W0, W1] = LV(4, 5), [R0a, R1a] = LV(6, 8), [B0, B1] = LV(9, 10), [C0] = LV(11, 11), [D0] = LV(12, 12);
     g.userData.decor = () => {
-      inst('rock', MT.rock, 34, 0, 99999, 99, (im, k, s) => { const z = zoneOf(s[3]); const sz = 1 + Math.pow(R(), 3) * (8 + z * 3); place(im, k, s[0], s[1] - sz * .3, s[2], R() * 6, sz, sz * (.6 + R() * .6), sz * (.8 + R() * .5), R() * .4, R() * .4); }, rockPal[Math.min(5, zone >> 1)]);
+      inst('rock', MT.rock, 70, 0, 99999, 99, (im, k, s) => { const z = zoneOf(s[3]); const sz = 1 + Math.pow(R(), 3) * (8 + z * 3); place(im, k, s[0], s[1] - sz * .3, s[2], R() * 6, sz, sz * (.6 + R() * .6), sz * (.8 + R() * .5), R() * .4, R() * .4); }, rockPal[Math.min(5, zone >> 1)]);
       inst('kelp', MT.kelp, 160, K0, K1 - 60, 3, (im, k, s) => { place(im, k, s[0], s[1] - .3, s[2], R() * 6.28, 1 + R() * .6, 10 + R() * 30, 1); });
       // coral reefs: dense colourful patches on the upper levels
       if (cd > K0 - 30 && cd < K1) {
@@ -199,18 +199,18 @@ export function buildWorld(scene) {
     const cab = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 4), MT.rust); cab.position.set(0, .6, 3); w.add(cab); return w;
   }
   W.updateChunks = (cam, budget = 1) => {
-    const ccx = Math.floor(cam.x / CS), ccz = Math.floor(cam.z / CS); const want = new Set(); const R2 = 2;
+    const ccx = Math.floor(cam.x / CS), ccz = Math.floor(cam.z / CS); const want = new Set(); const R2 = 3;
     const todo = [];
     for (let dz = -R2; dz <= R2; dz++) for (let dx = -R2; dx <= R2; dx++) {
       const cx = ccx + dx, cz = ccz + dz; if ((cx + 1) * CS < WORLD.x0 || cx * CS > WORLD.x1 || (cz + 1) * CS < WORLD.z0 || cz * CS > WORLD.z1) continue;
-      const mx = (cx + .5) * CS, mz = (cz + .5) * CS; const d = Math.hypot(mx - cam.x, mz - cam.z); if (d > 520) continue;
+      const mx = (cx + .5) * CS, mz = (cz + .5) * CS; const d = Math.hypot(mx - cam.x, mz - cam.z); if (d > 780) continue;
       const k = cx + ',' + cz; want.add(k); if (!W.chunks.has(k)) todo.push([d, cx, cz, k]);
     }
     todo.sort((a, b) => a[0] - b[0]);
     // dress one chunk per frame first (cheap), then build at most `budget` new terrain chunks
-    let dressed = 0; for (const g of W.chunks.values()) { if (g.userData.decor && dressed < budget) { g.userData.decor(); g.userData.decor = null; dressed++; } }
+    let dressed = 0; for (const g of W.chunks.values()) { if (g.userData.decor && dressed < budget && Math.hypot((g.userData.cx + .5) * CS - cam.x, (g.userData.cz + .5) * CS - cam.z) < 600) { g.userData.decor(); g.userData.decor = null; dressed++; } }
     if (budget > 50 || !dressed) for (const [, cx, cz, k] of todo.slice(0, budget)) W.chunks.set(k, buildChunk(cx, cz));
-    for (const [k, g] of W.chunks) if (!want.has(k)) { const ccx2 = g.userData.cx, ccz2 = g.userData.cz; const d = Math.hypot((ccx2 + .5) * CS - cam.x, (ccz2 + .5) * CS - cam.z); if (d > 760) { scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.geometry && !Object.values(G).includes(o.geometry)) o.geometry.dispose(); else if (o.isPoints) o.geometry.dispose(); }); W.chunks.delete(k); } }
+    for (const [k, g] of W.chunks) if (!want.has(k)) { const ccx2 = g.userData.cx, ccz2 = g.userData.cz; const d = Math.hypot((ccx2 + .5) * CS - cam.x, (ccz2 + .5) * CS - cam.z); if (d > 1000) { scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.geometry && !Object.values(G).includes(o.geometry)) o.geometry.dispose(); else if (o.isPoints) o.geometry.dispose(); }); W.chunks.delete(k); } }
     return todo.length;
   };
 
