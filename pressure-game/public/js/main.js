@@ -491,8 +491,9 @@ function updatePlayer(dt) {
     if (!best) {
       const near = (x, z, r) => Math.hypot(P.x - x, P.z - z) < r;
       const ST = STATION; const carrying = S.dk && S.ca && S.ca[id];
-      if (near(SEAT.pilot.x, SEAT.pilot.z + .5, 1.3)) best = { type: 'pilot' };
-      else if (near(SEAT.nav.x, SEAT.nav.z + .5, 1.3)) best = { type: 'nav' };
+      // seats: whichever cockpit seat you're closest to, from any side
+      const dP = Math.hypot(P.x - SEAT.pilot.x, P.z - SEAT.pilot.z), dN = Math.hypot(P.x - SEAT.nav.x, P.z - SEAT.nav.z);
+      if (Math.min(dP, dN) < 1.5) best = { type: dP <= dN ? 'pilot' : 'nav' };
       else if (near(SEAT.claw.x - .4, SEAT.claw.z, 1.2)) best = { type: 'claw' };
       else if (near(-SUBI.hw + .45, TURRETS[0].pos[2], 1.0)) best = { type: 'gun', seat: 'tl' };
       else if (near(SUBI.hw - .45, TURRETS[1].pos[2], 1.0)) best = { type: 'gun', seat: 'tr' };
