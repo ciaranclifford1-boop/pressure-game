@@ -1,0 +1,9 @@
+{
+  "name": "pressure-game",
+  "version": "1.0.0",
+  "description": "Pressure — co-op deep-sea submarine salvage game",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

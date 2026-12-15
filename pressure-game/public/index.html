@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Pressure</title>
+<meta name="claude:search" content="Pressure is a co-op deep-sea salvage game played in first person aboard a yellow submarine. You walk around the cabin, take the pilot or navigator seat, tractor-beam treasure off the seabed, fight off eels, sharks and anglerfish, and patch hull leaks as the water rises. Sell loot at the outpost to upgrade hull, engines and lights and dive deeper, from sunlit reefs to glowing ruins and the abyss.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--y:#ffc21a;--r:#e8343a;--c:#5fe3ff;--g:#4dff8f;--ink:#f4f8fb;--panel:rgba(6,16,24,.72);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#03121c;color:var(--ink);font:600 15px/1.3 Barlow,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer}
+.ts{text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 12px rgba(0,0,0,.5)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 20%,#0f5a78,#03121c 70%);z-index:50;transition:opacity .8s}
+#boot b{font:800 64px/1 'Barlow Condensed',sans-serif;letter-spacing:.02em}
+#boot small{display:block;margin-top:10px;color:#9fd3e6;text-align:center}
+#bootbar{width:220px;height:4px;background:rgba(255,255,255,.15);margin:14px auto 0;border-radius:2px;overflow:hidden}#bootbar i{display:block;height:100%;width:10%;background:var(--y);transition:width .3s}
+</style>
+<div id="boot"><div><b>PRESSURE</b><small id="bootmsg">Loading the engine…</small><div id="bootbar"><i id="bootfill"></i></div></div></div>
+
+<style>
+#title{position:fixed;inset:0;z-index:30;display:flex;align-items:flex-end;justify-content:flex-start;padding:max(28px,var(--st)) max(28px,var(--sr)) max(28px,var(--sb)) max(28px,var(--sl));background:linear-gradient(90deg,rgba(2,10,16,.85),rgba(2,10,16,.35) 55%,rgba(2,10,16,0))}
+#title .card{max-width:440px}
+#title h1{font:800 clamp(64px,13vw,132px)/.85 'Barlow Condensed',sans-serif;margin:0;color:#fff;letter-spacing:.01em}
+#title h1 span{color:var(--y)}
+#title p.lead{font-size:18px;color:#cfe9f3;margin:12px 0 20px;max-width:34ch;font-weight:500}
+#title label{display:block;font-size:13px;color:#9fc6d6;margin:0 0 4px}
+#title .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+#title input{width:100%;font:600 16px Barlow,sans-serif;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.45);color:#fff;outline:none}
+#title input:focus{border-color:var(--y)}
+#dive{display:flex;align-items:center;gap:10px;font:800 22px/1 'Barlow Condensed',sans-serif;letter-spacing:.04em;background:var(--y);color:#141414;border:0;border-radius:12px;padding:15px 26px;min-height:52px;box-shadow:0 8px 30px rgba(255,194,26,.25)}
+#dive:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#title .hint{font-size:13px;color:#8fb5c4;margin-top:14px;font-weight:500;max-width:46ch}
+#title .keys{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:#cfe9f3;font-weight:500}
+kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);font:700 13px Barlow,sans-serif;color:#fff}
+#title .rot{display:none;margin-top:12px;padding:8px 12px;border-radius:8px;background:rgba(255,194,26,.15);color:var(--y);font-size:14px}
+@media (orientation:portrait) and (pointer:coarse){#title .rot{display:inline-block}}
+#plat{display:flex;gap:10px;align-items:center;margin-top:14px}
+#reset{background:none;border:0;color:#6f93a2;font-size:12px;text-decoration:underline;margin-top:10px;padding:6px 0}
+</style>
+<div id="title" hidden>
+  <div class="card">
+    <h1>PRESS<span>URE</span></h1>
+    <p class="lead">Crew a deep-sea salvage sub. Descend an ocean pit nearly 11 km deep, claw rare treasure off the seabed, discover what’s down there — and keep the water out.</p>
+    <div class="row">
+      <div><label for="callsign">Callsign</label><input id="callsign" maxlength="12" autocomplete="off"></div>
+      <div><label for="crewcode">Crew code</label><input id="crewcode" maxlength="16" autocomplete="off"></div>
+    </div>
+    <button id="dive">DIVE IN <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h12M12 5l7 7-7 7" stroke="#141414" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
+    <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>G</kbd> claw arm</span><span><kbd>V</kbd> outside view</span></div>
+    <div class="hint">Co-op: friends who open this page and enter the same crew code board your sub. Up to 4 crew, with AI crewmates filling empty posts.</div>
+    <div class="rot">Turn your phone sideways to play</div>
+    <button id="reset">Reset saved progress</button>
+  </div>
+</div>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+#tl{position:absolute;left:max(18px,var(--sl));top:max(16px,var(--st));display:flex;flex-direction:column;gap:8px;max-width:min(440px,60vw)}
+.obj{display:flex;gap:10px;align-items:flex-start}
+.obj svg{flex:none;margin-top:2px;filter:drop-shadow(0 0 6px rgba(255,194,26,.6))}
+.obj b{display:block;font-size:19px;font-weight:700}
+.obj span{display:block;font-size:13px;color:#bfe1ee;font-weight:500;margin-top:2px}
+#alerts{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.alert{display:flex;align-items:center;gap:8px;background:rgba(150,12,16,.82);border:1px solid rgba(255,90,90,.6);padding:5px 12px 5px 9px;border-radius:7px;font-weight:700;font-size:16px;color:#fff;animation:pulse 1s infinite}
+.alert.warn{background:rgba(120,80,0,.82);border-color:rgba(255,194,26,.7)}
+@keyframes pulse{50%{filter:brightness(1.35)}}
+#compass{position:absolute;left:50%;top:max(12px,var(--st));transform:translateX(-50%);width:min(360px,46vw);height:30px}
+#compass canvas{width:100%;height:100%}
+#tr{position:absolute;right:max(18px,var(--sr));top:max(14px,var(--st));display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.chip{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid rgba(255,255,255,.12);padding:6px 12px;border-radius:9px;font-size:18px;font-weight:700}
+.chip.small{font-size:12px;padding:4px 9px;color:#9fc6d6;font-weight:600}
+#crew{position:absolute;left:max(18px,var(--sl));bottom:max(18px,var(--sb));display:flex;flex-direction:column;gap:3px}
+.cm{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}
+.cm i{width:11px;height:11px;border-radius:50%;flex:none;box-shadow:0 0 6px currentColor}
+.cm em{font-style:normal;font-weight:500;color:#a9cbd8;font-size:12px}
+#depth{position:absolute;right:max(20px,var(--sr));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+#dbar{position:relative;width:12px;height:min(240px,34vh);border-radius:6px;background:linear-gradient(#5fd3ef,#1a6f93 18%,#0b3654 40%,#07203a 60%,#100a22);border:1px solid rgba(255,255,255,.25)}
+#drate{position:absolute;left:-6px;right:-6px;height:3px;background:var(--r);box-shadow:0 0 8px var(--r)}
+#drate::after{content:'MAX';position:absolute;right:20px;top:-7px;font-size:10px;color:#ff8a8a;font-weight:700}
+#dme{position:absolute;right:16px;width:0;height:0;border:7px solid transparent;border-right:0;border-left:10px solid var(--y);transform:translateY(-7px)}
+#dval{font:800 30px/1 'Barlow Condensed',sans-serif}
+#dzone{font-size:12px;color:#9fd3e6;font-weight:600;text-align:right;max-width:110px}
+#status{position:absolute;left:50%;bottom:max(18px,var(--sb));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
+.sbar{display:flex;align-items:center;gap:10px;font-size:15px}
+.track{width:min(200px,36vw);height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+#flood{height:100%;width:0;background:linear-gradient(90deg,#4fd8ff,#2b7bff);transition:width .25s}
+#pilotInfo{display:flex;gap:16px;font-size:14px;color:#cfe9f3}
+#prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid rgba(255,255,255,.14);padding:8px 14px;border-radius:10px;font-size:17px;white-space:nowrap}
+#pring{position:absolute;inset:-2px;border-radius:10px;overflow:hidden;pointer-events:none}
+#pring i{display:block;height:3px;background:var(--y);width:0;position:absolute;bottom:0;left:0}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 2px rgba(0,0,0,.3)}
+#cross.aim{width:34px;height:34px;margin:-17px;background:none;border:2px solid rgba(95,227,255,.8);box-shadow:0 0 12px rgba(95,227,255,.5)}
+#markers .mk{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;font-size:12px;font-weight:700;white-space:nowrap}
+.mk svg{filter:drop-shadow(0 0 5px currentColor)}
+#banner{position:absolute;left:0;right:0;top:22%;text-align:center;opacity:0;transition:opacity .6s}
+#banner.on{opacity:1}
+#banner small{display:block;font-size:14px;color:#bfe1ee;letter-spacing:.12em}
+#banner b{display:block;font:800 clamp(36px,7vw,64px)/1 'Barlow Condensed',sans-serif}
+#toasts{position:absolute;left:50%;top:30%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
+.toast{font:800 26px/1 'Barlow Condensed',sans-serif;color:var(--y);animation:rise 2.4s forwards}
+.toast.bad{color:#ff6b6b}.toast.good{color:var(--g)}.toast.info{color:#cfe9f3;font-size:20px}
+@keyframes rise{0%{opacity:0;transform:translateY(12px)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translateY(-24px)}}
+#vign{position:absolute;inset:0;box-shadow:inset 0 0 0 0 rgba(255,0,0,0);transition:box-shadow .3s}
+#water{position:absolute;inset:0;background:linear-gradient(rgba(20,120,140,.35),rgba(5,60,80,.6));opacity:0}
+body.touch #depth{display:none}
+body.touch #crew{left:50%;transform:translateX(-50%);bottom:auto;top:max(44px,calc(var(--st) + 40px));flex-direction:row;gap:12px}
+body.touch .cm{font-size:12px}body.touch .cm em{display:none}
+body.touch #status{bottom:max(10px,var(--sb))}
+body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
+#depthChip{display:none}body.touch #depthChip{display:flex}
+@media (max-height:500px){#title{align-items:center;overflow:auto}#title h1{font-size:64px}#title p.lead{font-size:15px;margin:8px 0 12px}#title .hint{display:none}#title .row{margin-bottom:10px}#title input{padding:8px 10px}#dive{min-height:46px;padding:10px 20px}#tl{max-width:46vw}.obj b{font-size:15px}.obj span{font-size:12px}.alert{font-size:13px;padding:3px 9px}}
+@media (max-width:640px){.obj b{font-size:16px}#dval{font-size:24px}.chip{font-size:15px}#compass{top:max(46px,var(--st));width:56vw}#tl{max-width:62vw}}
+</style>
+<div id="hud" hidden>
+  <div id="water"></div>
+  <div id="vign"></div>
+  <div id="tl">
+    <div class="obj"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 1l9 9-9 9-9-9z" fill="none" stroke="#ffc21a" stroke-width="2.2"/><path d="M10 6l4 4-4 4-4-4z" fill="#ffc21a"/></svg><div class="ts"><b id="objT"></b><span id="objH"></span></div></div>
+    <div id="alerts"></div>
+  </div>
+  <div id="compass"><canvas id="ccv" width="720" height="60"></canvas></div>
+  <div id="tr">
+    <div class="chip ts"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#ffc21a"/><path d="M10 5v10M7.5 7.5h4a1.8 1.8 0 010 3.5h-3a1.8 1.8 0 000 3.5h4" stroke="#5a3c00" stroke-width="1.8" fill="none"/></svg><b id="money">$0</b></div>
+    <div class="chip ts"><svg width="18" height="18" viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="12" rx="2" fill="#2a2f33" stroke="#ffc21a" stroke-width="2"/><path d="M2 9h16" stroke="#ffc21a" stroke-width="2"/></svg><b id="cargo">0/4</b></div>
+    <div class="chip ts" id="depthChip"><b id="dchipT">0 m</b></div>
+    <div class="chip small" id="netchip">Solo</div>
+  </div>
+  <div id="crew" class="ts"></div>
+  <div id="depth" class="ts"><div id="dbar"><div id="drate"></div><div id="dme"></div></div><div id="dval">0 m</div><div id="dzone"></div></div>
+  <div id="status" class="ts">
+    <div class="sbar"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 1C5 6 2 9 2 13a6 6 0 0012 0c0-4-3-7-6-12z" fill="#4fd8ff"/></svg><div class="track"><div id="flood"></div></div><b id="floodT">0%</b></div>
+    <div id="pilotInfo"></div>
+  </div>
+  <div id="cross"></div>
+  <div id="markers"></div>
+  <div id="prompt" hidden><kbd id="pk">E</kbd><span id="pt"></span><div id="pring"><i id="pfill"></i></div></div>
+  <div id="banner"><small id="bsm"></small><b id="bbig"></b></div>
+  <div id="toasts"></div>
+</div>
+
+<style>
+#touch{position:fixed;inset:0;z-index:12;pointer-events:none}
+#stick{position:absolute;left:max(22px,var(--sl));bottom:max(22px,calc(var(--sb) + 10px));width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.18);pointer-events:auto}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.5)}
+#tbtns{position:absolute;right:max(18px,var(--sr));bottom:max(18px,calc(var(--sb) + 8px));display:grid;grid-template-columns:repeat(2,58px);gap:10px;pointer-events:auto}
+#tbtns button{width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(6,16,24,.55);font:800 15px 'Barlow Condensed',sans-serif;letter-spacing:.03em}
+#tbtns #bAct{background:rgba(255,194,26,.85);color:#141414;border-color:#ffc21a;width:70px;height:70px;font-size:19px}
+#tbtns #bClaw{background:rgba(255,194,26,.25);border-color:var(--y)}
+#tbtns #bFire{background:rgba(95,227,255,.3);border-color:var(--c)}
+#tbtns button.pressed{filter:brightness(1.5)}
+#tmenu{position:absolute;right:max(16px,var(--sr));top:max(120px,calc(var(--st) + 110px));pointer-events:auto;width:44px;height:44px;border-radius:10px;background:var(--panel);border:1px solid rgba(255,255,255,.2)}
+</style>
+<div id="touch" hidden>
+  <div id="stick"><div id="knob"></div></div>
+  <div id="tbtns"><button id="bView">VIEW</button><button id="bUp">▲</button><button id="bFire">FIRE</button><button id="bDn">▼</button><button id="bClaw">CLAW</button><button id="bAct">USE</button></div>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(2,10,16,.55);padding:max(16px,var(--st)) max(16px,var(--sr)) max(16px,var(--sb)) max(16px,var(--sl))}
+.panel{width:min(640px,100%);max-height:100%;overflow:auto;background:linear-gradient(#0b1c26,#07131a);border:1px solid rgba(255,194,26,.35);border-radius:16px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.phead h2{font:800 32px/1 'Barlow Condensed',sans-serif;margin:0;color:var(--y)}
+.phead .money{font:800 24px/1 'Barlow Condensed',sans-serif}
+.x{width:44px;height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);font-size:20px}
+.up{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
+.up h3{margin:0;font-size:18px}.up p{margin:2px 0 0;font-size:13px;color:#9fc6d6;font-weight:500}
+.pips{display:flex;gap:4px;margin-top:6px}.pips i{width:26px;height:6px;border-radius:3px;background:rgba(77,255,143,.18)}.pips i.on{background:var(--g);box-shadow:0 0 6px rgba(77,255,143,.6)}
+.up button{min-width:118px;min-height:44px;border-radius:10px;border:0;background:var(--y);color:#141414;font:800 18px 'Barlow Condensed',sans-serif;padding:0 14px}
+.up button:disabled{background:rgba(255,255,255,.1);color:#7d98a4;cursor:default}
+.up .nv{font-size:13px;color:#cfe9f3}.up .nv b{color:var(--g)}
+#mapov .panel{width:min(980px,100%);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:14px;align-items:start;border-color:rgba(77,255,143,.35)}
+@media (max-width:700px),(max-height:520px){#mapov .panel{grid-template-columns:minmax(0,1fr) 170px}}
+#mapc{width:100%;aspect-ratio:1;max-height:82vh;max-width:82vh;background:#020a10;border-radius:10px;cursor:crosshair;touch-action:none}
+#mapside{display:flex;flex-direction:column;gap:10px}#mapside .bigbtn{width:100%;margin:0}#mapside .legend{display:grid;gap:6px;margin:0}
+#mapside h2{font:800 28px/1 'Barlow Condensed',sans-serif;color:var(--g);margin:4px 0 8px}
+#mapside p{font-size:13px;color:#9fc6d6;font-weight:500;margin:0 0 10px}
+.bigbtn{width:100%;min-height:48px;border-radius:10px;border:0;font:800 20px 'Barlow Condensed',sans-serif;margin-bottom:8px}
+#pingBtn{background:var(--g);color:#06220f}#mapClose{background:rgba(255,255,255,.1)}#wpClear{background:rgba(255,255,255,.06);font-size:16px}
+.legend{display:grid;gap:5px;font-size:13px;margin-top:8px}.legend span{display:flex;gap:8px;align-items:center}.legend i{width:10px;height:10px;border-radius:2px}
+#fade{position:fixed;inset:0;z-index:25;background:#000;opacity:0;pointer-events:none;transition:opacity 1s;display:grid;place-items:center;text-align:center}
+#fade b{font:800 clamp(34px,7vw,60px)/1 'Barlow Condensed',sans-serif;color:#ff6b6b}#fade small{display:block;color:#cfe9f3;font-size:16px;margin-top:10px}
+#winov .panel{text-align:center;border-color:rgba(255,61,110,.5)}#winov h2{font:800 54px/1 'Barlow Condensed',sans-serif;color:#ff4d7d;margin:6px 0}
+</style>
+<div id="shop" class="ov" hidden><div class="panel" role="dialog" aria-label="Upgrades"><div class="phead"><h2>Upgrade bay</h2><span class="money" id="shopMoney"></span><button class="x" id="shopX" aria-label="Close">✕</button></div><div id="shopList"></div></div></div>
+<div id="mapov" class="ov" hidden><div class="panel"><canvas id="mapc" width="1000" height="1000"></canvas><div id="mapside"><h2 style="font:800 28px/1 'Barlow Condensed',sans-serif;color:var(--g);margin:0">Sonar chart</h2><p style="font-size:13px;color:#9fc6d6;font-weight:500;margin:0">Ping to reveal treasure, creatures and landmarks within 400 m. Tap the chart to set a waypoint.</p><button class="bigbtn" id="pingBtn">PING</button><button class="bigbtn" id="wpClear">Clear waypoint</button><button class="bigbtn" id="mapClose">Leave station</button><div class="legend"><span><i style="background:#ffc21a"></i>Treasure</span><span><i style="background:#ff4b4b"></i>Creature</span><span><i style="background:#5fe3ff"></i>Outpost</span><span><i style="background:#fff"></i>Waypoint</span></div></div></div></div>
+<div id="fade"><div><b id="fadeT">THE SEA TOOK HER</b><small id="fadeS">Cargo lost. The crew was pulled back to the outpost.</small></div></div>
+<div id="winov" class="ov" hidden><div class="panel"><small style="color:#9fc6d6;letter-spacing:.14em">EXPEDITION COMPLETE</small><h2>The Abyss Heart is yours</h2><p style="color:#cfe9f3;font-weight:500">You hauled the deepest treasure in the trench back to Outpost 7. The ocean is still full of salvage — keep diving.</p><button class="bigbtn" id="winX" style="background:var(--y);color:#141414;max-width:240px">KEEP DIVING</button></div></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script>
+{const f=document.getElementById('bootfill');let p=10;window.__bootT=setInterval(()=>{p=Math.min(90,p+(90-p)*.08);f.style.width=p+'%'},120);
+window.addEventListener('error',e=>{const m=document.getElementById('bootmsg');if(m&&document.getElementById('boot').style.opacity!=='0')m.textContent='Something went wrong: '+(e.message||'unknown error');});}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
