@@ -1,7 +1,7 @@
 // The ocean: streamed terrain chunks, biome dressing, landmarks, light and life
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, OUTPOSTS, LANDMARKS, ZONES, zoneOf } from './util.js';
+import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, OUTPOSTS, LANDMARKS, SITES, ZONES, zoneOf } from './util.js';
 import { T, M } from './assets.js';
 
 export const U = { sub: { value: new THREE.Vector3() }, subI: { value: 0 }, time: { value: 0 }, caus: { value: 1 }, cam: { value: new THREE.Vector3() }, fogC: { value: new THREE.Color() }, fogD: { value: .01 }, ray: { value: 1 }, surf: { value: 1 }, deep: { value: 0 } };
@@ -296,6 +296,108 @@ export function buildWorld(scene) {
   const at = (o, x, y, z, rx = 0, ry = 0, rz = 0) => { o.position.set(x, y, z); o.rotation.set(rx, ry, rz); return o; };
   const mesh = (geo, mat) => new THREE.Mesh(geo, mat);
   const B = {
+    // ---------- seabed sites (wrecks, ruins, colosseums…) — built when you get close ----------
+    boat(g) { const w = smallWreck(Math.random); w.rotation.z = .3; w.position.y = 1; g.add(w); for (let i = 0; i < 4; i++) g.add(at(mesh(new THREE.BoxGeometry(1.2, 1, 1.2), MT.wood), (Math.random() - .5) * 18, .4, (Math.random() - .5) * 18, 0, Math.random() * 3)); },
+    anchor(g) {
+      const iron = MT.rust; g.add(at(mesh(new THREE.CylinderGeometry(.6, .6, 14, 10), iron), 0, 5, 0, 0, 0, .5));
+      const arm = mesh(new THREE.TorusGeometry(4, .6, 8, 20, Math.PI), iron); arm.position.set(3.4, -.5, 0); arm.rotation.z = Math.PI + .5; g.add(arm);
+      g.add(at(mesh(new THREE.TorusGeometry(1.4, .35, 8, 16), iron), -3.4, 11, 0, 0, 0, .5));
+      for (let i = 0; i < 14; i++) g.add(at(mesh(new THREE.TorusGeometry(.7, .2, 6, 10), iron), -4 - i * 1.1, .3, Math.sin(i * .7) * 2, Math.PI / 2, i % 2 ? 0 : Math.PI / 2));
+    },
+    containers(g) {
+      const cols = [0x8a3a22, 0x2a5a7a, 0x6a7a2a, 0x8a6a20, 0x3a3a44];
+      for (let i = 0; i < 9; i++) { const c = mesh(new THREE.BoxGeometry(2.6, 2.6, 12), std({ color: cols[i % 5], roughness: .8, metalness: .5 })); const st = i % 3; c.position.set((Math.floor(i / 3) - 1) * 3.2 + (Math.random() - .5), 1.3 + st * 2.6 - (st === 2 ? 0 : 0), (Math.random() - .5) * 4); c.rotation.set((Math.random() - .5) * .2, (Math.random() - .5) * .5, (Math.random() - .5) * (st ? .4 : .1)); if (st < 2 || Math.random() < .6) g.add(c); }
+    },
+    trawler(g) {
+      const hullG = new THREE.CylinderGeometry(5, 3.6, 30, 14, 2, true, Math.PI / 2, Math.PI); hullG.rotateX(Math.PI / 2); g.add(mesh(hullG, MT.rust));
+      g.add(at(mesh(new THREE.BoxGeometry(9, .4, 28), MT.rust), 0, 0, 0)); g.add(at(mesh(new THREE.BoxGeometry(7, 5, 7), MT.rust), 0, 2.6, 5));
+      g.add(at(mesh(new THREE.BoxGeometry(6, 1.6, 6.4), std({ color: 0xb8b0a0, roughness: .9 })), 0, 5.8, 5)); g.add(at(mesh(new THREE.CylinderGeometry(.3, .3, 14, 6), MT.rust), 0, 9, -4, .3));
+      for (let k = 0; k < 2; k++) g.add(at(mesh(new THREE.CylinderGeometry(.2, .2, 12, 6), MT.rust), 0, 6, -9, 0, 0, .9 + k * .4));
+      g.rotation.z = .45;
+    },
+    freighter(g) {
+      // broken in two, the halves lying apart on the bed
+      for (const [z, ry, rz, len] of [[-22, .15, .5, 46], [30, -.35, -.3, 34]]) {
+        const s = new THREE.Group(); s.position.set(0, 4, z); s.rotation.set(0, ry, rz); g.add(s);
+        s.add(mesh(new THREE.BoxGeometry(14, 9, len), MT.rust)); s.add(at(mesh(new THREE.BoxGeometry(13, .5, len - 2), std({ color: 0x3a2a22, roughness: .9 })), 0, 4.6, 0));
+        for (let i = 0; i < len / 5 - 1; i++) s.add(at(mesh(new THREE.BoxGeometry(11, .8, 3.4), MT.rust), 0, 5.2, -len / 2 + 4 + i * 5));
+        if (z > 0) { s.add(at(mesh(new THREE.BoxGeometry(12, 10, 9), std({ color: 0xc8c0b0, roughness: .9 })), 0, 9.5, len / 2 - 6)); for (let r = 0; r < 4; r++) s.add(at(mesh(new THREE.BoxGeometry(12.2, .9, .2), MT.glow.clone()), 0, 6.5 + r * 2.2, len / 2 - 10.6)); s.add(at(mesh(new THREE.CylinderGeometry(1.6, 1.8, 7, 12), MT.rust), 0, 17, len / 2 - 5)); }
+        else s.add(at(mesh(new THREE.CylinderGeometry(7, 7, 14, 3), MT.rust), 0, 0, -len / 2 - 3, Math.PI / 2, 0, Math.PI / 2));
+      }
+      for (let i = 0; i < 6; i++) g.add(at(mesh(new THREE.BoxGeometry(2.6, 2.6, 12), std({ color: [0x8a3a22, 0x2a5a7a, 0x6a7a2a][i % 3], roughness: .8, metalness: .5 })), (Math.random() - .5) * 40, 1.3, (Math.random() - .5) * 30, Math.random() * .3, Math.random() * 3, Math.random() * .3));
+    },
+    colosseum(g) {
+      // a ring of two-tier arcades, broken open on one side, glowing glyphs on the deep ones
+      const st = std({ color: 0xb8b2a2, roughness: .95, map: T.stone || null }), R = 34, N = 28, rune = MT.rune;
+      g.add(at(mesh(new THREE.CylinderGeometry(R + 4, R + 6, 2, 48), st), 0, 0, 0));
+      g.add(at(mesh(new THREE.CylinderGeometry(R - 10, R - 10, .6, 40), std({ color: 0x8f8a7c, roughness: 1 })), 0, 1.2, 0));
+      for (let i = 0; i < N; i++) {
+        const a = i / N * Math.PI * 2; if (a > 4.2 && a < 5.0) continue; const tiers = (a > 3.4 && a < 5.8) ? 1 : 2;
+        for (let t = 0; t < tiers; t++) {
+          const pil = mesh(new THREE.BoxGeometry(2.2, 9, 2.6), st); pil.position.set(Math.cos(a) * R, 5.5 + t * 10, Math.sin(a) * R); pil.rotation.y = -a; g.add(pil);
+          const ar = mesh(new THREE.TorusGeometry(3.1, .8, 6, 10, Math.PI), st); ar.position.set(Math.cos(a + Math.PI / N) * R, 9.6 + t * 10, Math.sin(a + Math.PI / N) * R); ar.rotation.y = -a - Math.PI / N + Math.PI / 2; g.add(ar);
+          const lint = mesh(new THREE.BoxGeometry(2.4, 1.2, 7.6), st); lint.position.set(Math.cos(a + Math.PI / N) * R, 10.6 + t * 10, Math.sin(a + Math.PI / N) * R); lint.rotation.y = -a - Math.PI / N; g.add(lint);
+        }
+      }
+      for (let k = 0; k < 4; k++) { const r = mesh(new THREE.TorusGeometry(R - 6 - k * 3, .9, 6, 48), st); r.rotation.x = Math.PI / 2; r.position.y = 2 + k * 1.6; g.add(r); }
+      const ring = mesh(new THREE.TorusGeometry(R + .2, .25, 6, 64), rune); ring.rotation.x = Math.PI / 2; ring.position.y = 1.2; g.add(ring);
+      const st2 = std({ color: 0xc8c0aa, roughness: .9 }); const statue = new THREE.Group(); statue.add(at(mesh(new THREE.CylinderGeometry(2.4, 3, 3, 10), st2), 0, 1.5, 0)); statue.add(at(mesh(new THREE.CylinderGeometry(1.4, 1.8, 9, 10), st2), 0, 7.5, 0)); statue.add(at(mesh(new THREE.SphereGeometry(1.4, 12, 10), st2), 0, 13, 0)); statue.add(at(mesh(new THREE.CylinderGeometry(.25, .25, 12, 6), st2), 1.9, 9, 0, 0, 0, .2)); g.add(statue);
+      for (let i = 0; i < 12; i++) g.add(at(mesh(new THREE.BoxGeometry(2 + Math.random() * 3, 1.5 + Math.random() * 2, 2 + Math.random() * 3), st), Math.cos(4.6 + (Math.random() - .5) * .8) * (R + (Math.random() - .5) * 12), 1, Math.sin(4.6 + (Math.random() - .5) * .8) * (R + (Math.random() - .5) * 12), Math.random(), Math.random(), Math.random()));
+    },
+    columns(g) {
+      const st = std({ color: 0xc0b8a6, roughness: .95 });
+      for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) {
+        const h = Math.random() < .3 ? 4 + Math.random() * 6 : 16; const c = mesh(new THREE.CylinderGeometry(1.1, 1.3, h, 14), st); c.position.set(-28 + i * 7, h / 2, r * 16 - 8); g.add(c);
+        g.add(at(mesh(new THREE.BoxGeometry(3, 1, 3), st), -28 + i * 7, .5, r * 16 - 8));
+        if (h > 10) g.add(at(mesh(new THREE.BoxGeometry(3, 1, 3), st), -28 + i * 7, h + .5, r * 16 - 8)); else g.add(at(mesh(new THREE.CylinderGeometry(1.1, 1.1, 6, 14), st), -28 + i * 7 + 3, 1, r * 16 - 8 + (Math.random() - .5) * 4, 0, Math.random() * 3, Math.PI / 2));
+      }
+      g.add(at(mesh(new THREE.BoxGeometry(30, 2, 4), st), -10, 17.6, -8)); g.add(at(mesh(new THREE.BoxGeometry(62, .8, 22), st), 0, .2, 0));
+      g.add(at(mesh(new THREE.BoxGeometry(18, .3, .3), MT.rune), -10, 17.6, -10.05));
+    },
+    statue(g) {
+      // a colossal toppled king — head on the seabed, trident lying beside
+      const st = std({ color: 0xa8b0a4, roughness: .9 });
+      g.add(at(mesh(new THREE.BoxGeometry(10, 6, 10), st), 0, 3, 0)); g.add(at(mesh(new THREE.BoxGeometry(14, 1.5, 14), st), 0, .7, 0));
+      const legs = new THREE.Group(); legs.position.set(0, 6, 0); for (const s of [-1, 1]) legs.add(at(mesh(new THREE.CylinderGeometry(1.4, 1.8, 10, 10), st), s * 2, 5, 0)); g.add(legs);
+      const body = new THREE.Group(); body.position.set(14, 2.5, 4); body.rotation.set(0, .5, Math.PI / 2 - .1); g.add(body);
+      body.add(mesh(new THREE.CylinderGeometry(3.2, 2.6, 12, 12), st)); body.add(at(mesh(new THREE.SphereGeometry(2.8, 14, 12), st), 0, 9, 0));
+      for (const s of [-1, 1]) body.add(at(mesh(new THREE.CylinderGeometry(.9, 1, 9, 8), st), s * 3.6, 1, 0, 0, 0, s * .3));
+      const crown = mesh(new THREE.CylinderGeometry(2.4, 2.8, 1.6, 10, 1, true), std({ color: 0xc8a84a, roughness: .4, metalness: .8, side: THREE.DoubleSide })); crown.position.y = 11.2; body.add(crown);
+      const tri = new THREE.Group(); tri.position.set(-6, .6, 10); tri.rotation.set(Math.PI / 2, 0, .4); tri.add(mesh(new THREE.CylinderGeometry(.3, .3, 22, 6), st)); for (const x of [-1.4, 0, 1.4]) tri.add(at(mesh(new THREE.ConeGeometry(.4, 3, 6), st), x, 12, 0)); g.add(tri);
+      g.add(at(mesh(new THREE.BoxGeometry(5, .3, .3), MT.rune), 0, 5, 5.05));
+    },
+    ziggurat(g) {
+      const st = std({ color: 0x9a948a, roughness: .95 });
+      for (let k = 0; k < 6; k++) { const w = 46 - k * 7; g.add(at(mesh(new THREE.BoxGeometry(w, 5, w), st), 0, 2.5 + k * 5, 0)); g.add(at(mesh(new THREE.BoxGeometry(w + .2, .3, .3), MT.rune), 0, 4.6 + k * 5, w / 2 + .05)); }
+      g.add(at(mesh(new THREE.BoxGeometry(6, 30, 26), st), 0, 7, 22, -.75));
+      const top = new THREE.Group(); top.position.y = 32; for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + .78; top.add(at(mesh(new THREE.CylinderGeometry(.8, .9, 8, 8), st), Math.cos(a) * 4, 4, Math.sin(a) * 4)); } top.add(at(mesh(new THREE.BoxGeometry(11, 1.2, 11), st), 0, 8.6, 0));
+      const orb = mesh(new THREE.IcosahedronGeometry(1.8, 1), std({ color: 0x40e0ff, emissive: 0x20c0ff, emissiveIntensity: 2.5, flatShading: true })); orb.position.y = 4; top.add(orb); g.userData.spin = orb; g.add(top);
+    },
+    cathedral(g) {
+      // crystal-grown nave: tall pointed arches with glowing crystal clusters
+      const st = std({ color: 0x5a5a6e, roughness: .8 }), cr = [MT.cr1, MT.cr2];
+      for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
+        const z = -30 + i * 12; g.add(at(mesh(new THREE.BoxGeometry(3, 34, 3), st), s * 14, 17, z));
+        const ar = mesh(new THREE.TorusGeometry(14, 1.2, 6, 16, Math.PI / 2), st); ar.position.set(s * 0, 34, z); ar.rotation.z = s > 0 ? 0 : Math.PI / 2; g.add(ar);
+        const c = mesh(G.crystal, cr[(i + (s > 0 ? 1 : 0)) % 2]); const sc = 3 + Math.random() * 4; c.scale.set(sc, sc * 2.2, sc); c.position.set(s * 11, sc, z + 6); c.rotation.set((Math.random() - .5) * .6, Math.random() * 3, s * .3); g.add(c);
+      }
+      g.add(at(mesh(new THREE.BoxGeometry(30, 1, 76), st), 0, .5, 0));
+      const rose = mesh(new THREE.TorusGeometry(8, .8, 8, 40), MT.rune); rose.position.set(0, 26, -36); g.add(rose); g.userData.spin = rose;
+    },
+    obelisks(g) {
+      const blk = std({ color: 0x07070c, roughness: .15, metalness: .9 }), glow = [new THREE.MeshBasicMaterial({ color: new THREE.Color(.3, 3, 3.6) }), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, .4, 2.4) })];
+      for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, h = 26 + (i % 3) * 10; const o = mesh(new THREE.BoxGeometry(3.5, h, 3.5), blk); o.position.set(Math.cos(a) * 24, h / 2, Math.sin(a) * 24); o.rotation.y = a; g.add(o); const strip = mesh(new THREE.BoxGeometry(.3, h * .8, .3), glow[i % 2]); strip.position.set(Math.cos(a) * 22.2, h / 2, Math.sin(a) * 22.2); g.add(strip); }
+      const ring = mesh(new THREE.TorusGeometry(10, .4, 8, 48), glow[0]); ring.position.y = 14; g.add(ring); g.userData.spin = ring;
+      g.add(at(mesh(new THREE.CylinderGeometry(6, 8, 2, 12), blk), 0, 1, 0));
+    },
+    ringgate(g) {
+      // an impossible ring standing on edge, far bigger than anything that should be down here
+      const blk = std({ color: 0x0c0c14, roughness: .2, metalness: .9 });
+      const ring = mesh(new THREE.TorusGeometry(30, 4, 12, 64), blk); ring.position.y = 32; g.add(ring);
+      const inner = mesh(new THREE.TorusGeometry(26, .5, 8, 64), MT.rune); inner.position.y = 32; g.add(inner); g.userData.spin = inner;
+      for (const s of [-1, 1]) g.add(at(mesh(new THREE.BoxGeometry(10, 8, 14), blk), s * 18, 3, 0));
+      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; g.add(at(mesh(new THREE.BoxGeometry(2, 5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, .4, 2.4) })), Math.cos(a) * 30, 32 + Math.sin(a) * 30, 3.8, 0, 0, a)); }
+    },
     arch(g) { const a = mesh(new THREE.TorusGeometry(16, 5, 10, 28, Math.PI), std({ color: 0x6b5f52, roughness: 1, flatShading: true })); a.position.y = -2; g.add(a); for (let i = 0; i < 40; i++) { const t = i / 40 * Math.PI; const c = mesh(G.brain, MT.coral.clone()); c.material.color = corPal[i % 7]; const r = 16 + (Math.random() - .5) * 4; c.position.set(Math.cos(t) * r, Math.sin(t) * r + 2.5, (Math.random() - .5) * 6); c.scale.setScalar(1 + Math.random() * 1.6); g.add(c); } },
     plane(g) {
       const white = std({ color: 0xc8c2b4, roughness: .7, metalness: .4 }), red = std({ color: 0x8a2a20, roughness: .7 });
@@ -364,6 +466,17 @@ export function buildWorld(scene) {
     B[L.kind](g); scene.add(g); W.landmarks.push(g); g.userData.L = L;
   }
 
+  // stream the seabed sites in and out around the camera
+  W.sites = new Map();
+  W.updateSites = (cam) => {
+    let built = 0;
+    for (const q of SITES) {
+      const d = Math.hypot(q.x - cam.x, q.z - cam.z); let g = W.sites.get(q.id);
+      if (!g && d < 620 && built < 1 && B[q.kind]) { g = new THREE.Group(); g.position.set(q.x, q.y - .8, q.z); g.rotation.y = q.rot; B[q.kind](g, q); g.scale.setScalar(q.s); scene.add(g); W.sites.set(q.id, g); built++; }
+      else if (g && d > 800) { scene.remove(g); g.traverse(o => { if (o.geometry && o.geometry !== G.crystal && o.geometry !== G.kelp && o.geometry !== G.anem) o.geometry.dispose(); }); W.sites.delete(q.id); }
+      else if (g && g.userData.spin) g.userData.spin.rotation.z += .004;
+    }
+  };
   const LCOL = { arch: 0xffd0a0, plane: 0xfff0d0, kelpring: 0x9fffb0, galleon: 0xffb060, ironclad: 0xffa070, gate: 0x60f0ff, temple: 0x60e0ff, whale: 0xb0ffe0, vents: 0xff6020, crystals: 0xa070ff, monolith: 0xff50c0, heartsite: 0xff3060 };
   const LH = { arch: 20, plane: 10, kelpring: 30, galleon: 20, ironclad: 18, gate: 35, temple: 45, whale: 12, vents: 20, crystals: 25, monolith: 45, heartsite: 16 };
   const lml = new THREE.PointLight(0xffffff, 0, 140, 1.5); scene.add(lml); W.lml = lml;
@@ -392,6 +505,7 @@ export function buildWorld(scene) {
     W.outpost.visible = Math.hypot(OUTPOST.x - cam.position.x, OUTPOST.z - cam.position.z) < 700;
     for (const h of W.habitats) h.visible = h.position.distanceTo(cam.position) < 650;
     W.beacon.visible = Math.sin(t * 4) > 0;
+    W.updateSites(cam.position);
   };
   return W;
 }

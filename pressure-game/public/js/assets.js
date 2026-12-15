@@ -1,7 +1,7 @@
 // Procedural textures and models: submarine, divers, creatures, treasures
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SUBI, SEAT, LEAK_SLOTS, HOLO, CLAW, TTYPE, STATION, TURRETS, turretBaseYaw } from './util.js';
+import { SUBI, SEAT, LEAK_SLOTS, HOLO, CLAW, TTYPE, STATION, TURRETS, turretBaseYaw, COLL } from './util.js';
 
 // ---------- textures ----------
 function cv(w, h, f) { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; }
@@ -158,197 +158,185 @@ export function buildSub() {
   const I = new THREE.Group(); sub.add(I);
   const R = { group: sub, interior: I, crates: [], props: [], spots: [], navLights: [], beacons: [], screens: {} };
   const { hw, h, z0, z1 } = SUBI;
-  // floor / ceiling
+  // ================= interior =================
+  // every solid prop registers a collision box here, so what you see is exactly what you bump into
+  COLL.length = 0; const col = (x0, x1, z0, z1) => COLL.push([x0, x1, z0, z1]);
+  const pad = std({ map: T.panelBox, color: 0x5a6672, roughness: .75, metalness: .35, fog: false });
+  const trim = std({ color: 0x2c333a, roughness: .45, metalness: .8, fog: false });
+  const ledC = new THREE.MeshBasicMaterial({ color: new THREE.Color(.08, .55, .75), fog: false });
+  const ledW = new THREE.MeshBasicMaterial({ color: new THREE.Color(.95, .7, .4), fog: false });
+  const signTex = (txt, w, h, bg, fg, font) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = Math.max(4, h * .06); g.strokeRect(g.lineWidth, g.lineWidth, w - g.lineWidth * 2, h - g.lineWidth * 2); g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 2); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const sign = (txt, w, h, x, y, z, ry, bg = '#141414', fg = '#ffc21a') => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: signTex(txt, 1024, Math.round(1024 * h / w), bg, fg, `800 ${Math.round(1024 * h / w * .58)}px Barlow, Arial, sans-serif`), color: new THREE.Color(1.35, 1.35, 1.35), fog: false })); at(m, x, y, z, 0, ry); I.add(m); return m; };
+  // floor: dark deck plates with a bright centre walkway grating and LED edge strips
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, z1 - z0), M.floor); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0, (z0 + z1) / 2);
   fl.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * (z1 - z0) : v * hw * 2; }); I.add(fl);
-  const ce = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, z1 - z0), M.wall); ce.rotation.x = Math.PI / 2; ce.position.set(0, h, (z0 + z1) / 2);
+  for (const s of [-1, 1]) { I.add(at(box(.04, .015, z1 - z0 - 1, ledC), s * .68, .01, (z0 + z1) / 2 + .5)); I.add(at(box(.3, .12, z1 - z0, trim), s * (hw - .15), .06, (z0 + z1) / 2)); }
+  // ceiling: padded panels between curved ribs
+  const ce = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, z1 - z0), pad); ce.rotation.x = Math.PI / 2; ce.position.set(0, h, (z0 + z1) / 2);
   ce.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * (z1 - z0) : v * hw * 2; }); I.add(ce);
-  // side walls with windows / portholes (shape x = -z for left, z for right)
-  const winL = [{ x: 4.9, y: 1.75, w: 2.5, h: 1.2, rad: .35 }, { r: .38, x: 0.5, y: 1.6 }, { r: .38, x: -2.2, y: 1.6 }, { r: .42, x: -6.6, y: 1.55 }];
-  const L = new THREE.Mesh(wallGeo(-z1, -z0, h, winL), M.wall); L.rotation.y = Math.PI / 2; L.position.x = -hw; I.add(L);
-  const winR = [{ x: -4.9, y: 1.75, w: 2.5, h: 1.2, rad: .35 }, { r: .38, x: -0.5, y: 1.6 }, { r: .38, x: 2.2, y: 1.6 }, { r: .42, x: 8.1, y: 1.55 }];
-  const Rw = new THREE.Mesh(wallGeo(z0, z1, h, winR), M.wall); Rw.rotation.y = -Math.PI / 2; Rw.position.x = hw; I.add(Rw);
-  // porthole rims + glass
-  const rimGeo = new THREE.TorusGeometry(.42, .07, 10, 28);
-  const holesWorld = [[-hw, -0.5], [-hw, 2.2], [-hw, 6.6], [hw, -0.5], [hw, 2.2], [hw, 8.1]];
-  for (const [x, z] of holesWorld) { const rim = new THREE.Mesh(rimGeo, M.copper); at(rim, x * .995, 1.6, z, 0, Math.PI / 2, 0); I.add(rim); for (let k = 0; k < 8; k++) { const b = box(.05, .05, .05, M.dark); const a = k / 8 * Math.PI * 2; b.position.set(x * .99, 1.6 + Math.sin(a) * .5, z + Math.cos(a) * .5); I.add(b); } }
-  // cockpit side window frames
+  for (const s of [-1, 1]) { const c = box(.9, .05, z1 - z0, M.wallBox); c.position.set(s * (hw - .3), h - .3, (z0 + z1) / 2); c.rotation.z = s * Math.PI / 4; I.add(c); const c2 = box(.6, .05, z1 - z0, trim); c2.position.set(s * (hw - .2), .2, (z0 + z1) / 2); c2.rotation.z = -s * Math.PI / 4; I.add(c2); }
+  // side walls: cockpit windows, turret hatches, portholes
+  const HZ = TURRETS[0].pos[2], HY = 1.35, HR = .8;
+  const L = new THREE.Mesh(wallGeo(-z1, -z0, h, [{ x: 4.9, y: 1.75, w: 2.5, h: 1.2, rad: .35 }, { r: HR, x: -HZ, y: HY }, { r: .36, x: -3.1, y: 1.65 }, { r: .36, x: -8.9, y: 1.75 }]), M.wall); L.rotation.y = Math.PI / 2; L.position.x = -hw; I.add(L);
+  const Rw = new THREE.Mesh(wallGeo(z0, z1, h, [{ x: -4.9, y: 1.75, w: 2.5, h: 1.2, rad: .35 }, { r: HR, x: HZ, y: HY }, { r: .36, x: 3.1, y: 1.65 }, { r: .36, x: -1.5, y: 1.75 }]), M.wall); Rw.rotation.y = -Math.PI / 2; Rw.position.x = hw; I.add(Rw);
+  const rimGeo = new THREE.TorusGeometry(.4, .06, 10, 28);
+  for (const [x, z, y] of [[-hw, 3.1, 1.65], [-hw, 8.9, 1.75], [hw, 3.1, 1.65], [hw, -1.5, 1.75]]) { const rim = new THREE.Mesh(rimGeo, M.copper); at(rim, x * .995, y, z, 0, Math.PI / 2, 0); I.add(rim); const gl = new THREE.Mesh(new THREE.CircleGeometry(.37, 24), M.glass); at(gl, x * 1.01, y, z, 0, Math.PI / 2); I.add(gl); }
   for (const s of [-1, 1]) {
-    const fr = new THREE.Mesh(new THREE.TorusGeometry(1, .06, 6, 4), M.yellow); fr.scale.set(1.25 * 1.414 / 1, .6 * 1.414, 1); at(fr, s * hw * .99, 1.75, -4.9, 0, Math.PI / 2, Math.PI / 4);
-    // simple frame bars instead
     I.add(at(box(.08, .08, 2.6, M.yellow), s * (hw - .03), 2.38, -4.9)); I.add(at(box(.08, .08, 2.6, M.yellow), s * (hw - .03), 1.12, -4.9));
     I.add(at(box(.08, 1.3, .08, M.yellow), s * (hw - .03), 1.75, -3.6)); I.add(at(box(.08, 1.3, .08, M.yellow), s * (hw - .03), 1.75, -6.2));
+    // turret hatch: hazard ring, handrails and a sign
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(HR + .04, .07, 12, 40), M.yellow); at(ring, s * (hw - .03), HY, HZ, 0, Math.PI / 2); I.add(ring);
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; I.add(at(box(.04, .07, .07, k % 2 ? M.lampRed : M.lampCool), s * (hw - .04), HY + Math.sin(a) * (HR + .2), HZ + Math.cos(a) * (HR + .2))); }
+    for (const dz of [-1, 1]) { const rail = cyl(.03, .03, 1.1, M.pipe, 8); rail.position.set(s * (hw - .12), HY, HZ + dz * 1.15); I.add(rail); }
+    sign(s < 0 ? 'PORT TURRET' : 'STARBOARD TURRET', 1.2, .22, s * (hw - .02), HY + HR + .42, HZ, s < 0 ? Math.PI / 2 : -Math.PI / 2);
   }
   // front wall with big window
   const F = new THREE.Mesh(wallGeo(-hw, hw, h, [{ x: 0, y: 1.8, w: 3.9, h: 1.75, rad: .45 }]), M.wall); F.position.z = z0; I.add(F);
   I.add(at(box(4.1, .12, .14, M.yellow), 0, .9, z0 + .05)); I.add(at(box(4.1, .12, .14, M.yellow), 0, 2.7, z0 + .05));
   I.add(at(box(.1, 1.8, .12, M.dark), 0, 1.8, z0 + .04));
   const fg = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.8), M.glass); fg.position.set(0, 1.8, z0 - .02); I.add(fg);
-  // rear wall
+  // rear wall + airlock door
   const Bk = new THREE.Mesh(wallGeo(-hw, hw, h, [{ x: 0, y: 1.17, w: 1.2, h: 2.2, rad: .3 }]), M.wall); Bk.rotation.y = Math.PI; Bk.position.z = z1; I.add(Bk);
   for (const s of [-1, 1]) I.add(at(box(.14, 2.3, .2, M.hazard), s * .67, 1.15, z1 - .05)); I.add(at(box(1.48, .14, .2, M.hazard), 0, 2.3, z1 - .05));
+  sign('AIRLOCK', .9, .2, 0, 2.6, z1 - .08, Math.PI, '#0b2a33', '#5fe3ff');
   const door = new THREE.Group(); door.position.set(0, 1.15, z1 - .02);
   door.add(box(1.22, 2.22, .1, M.dark)); door.add(at(new THREE.Mesh(new THREE.TorusGeometry(.26, .035, 8, 20), M.red), 0, .1, -.08));
   door.add(at(box(.9, .5, .02, new THREE.MeshBasicMaterial({ color: new THREE.Color(.2, .6, .8), fog: false })), 0, .55, -.06));
   I.add(door); R.rearDoor = door;
-  // bulkheads with doors
+  // bulkheads with open doorways
   for (const bz of SUBI.bulk) {
     I.add(at(box(1.42, h, .26, M.wallBox), -hw + .71, h / 2, bz)); I.add(at(box(1.42, h, .26, M.wallBox), hw - .71, h / 2, bz));
     I.add(at(box(1.6, .7, .26, M.wallBox), 0, h - .35, bz));
     for (const s of [-1, 1]) I.add(at(box(.12, 2.32, .34, M.hazard), s * .8, 1.16, bz));
     I.add(at(box(1.72, .12, .34, M.hazard), 0, 2.32, bz));
-    const door = box(.12, 2.2, 1.0, M.dark); door.position.set(-.84, 1.12, bz + (bz < 0 ? .6 : -.6)); I.add(door);
-    I.add(at(new THREE.Mesh(new THREE.TorusGeometry(.18, .03, 8, 16), M.red), -.76, 1.2, door.position.z, 0, Math.PI / 2, 0));
+    I.add(at(box(1.5, .04, .36, ledW), 0, 2.4, bz));
+    col(-2.3, -0.8, bz - .15, bz + .15); col(0.8, 2.3, bz - .15, bz + .15);
   }
-  // ribs
-  for (let z = -1.5; z < 9.6; z += 1.6) {
-    if (Math.abs(z - 3.8) < .5 || Math.abs(z + .5) < .6 || Math.abs(z - 2.2) < .6 || Math.abs(z - 6.6) < .6 || Math.abs(z - 8.1) < .6) continue;
-    for (const s of [-1, 1]) I.add(at(box(.16, h, .22, M.dark), s * (hw - .08), h / 2, z));
-    I.add(at(box(hw * 2, .16, .22, M.dark), 0, h - .08, z));
+  sign('COCKPIT', .9, .2, 0, 2.62, SUBI.bulk[0] + .14, 0); sign('COMMAND DECK', 1.1, .2, 0, 2.62, SUBI.bulk[0] - .14, Math.PI);
+  sign('HOLD · ENGINES', 1.3, .22, 0, 2.62, SUBI.bulk[1] - .14, Math.PI);
+  // ribs: U-frames hugging walls + ceiling
+  for (const z of [-5.6, -3.2, -0.2, 2.8, 4.6, 6.4, 8.2, 9.5]) {
+    if (Math.abs(z - HZ) < 1.2) continue;
+    for (const s of [-1, 1]) I.add(at(box(.12, h - .3, .18, trim), s * (hw - .06), (h - .3) / 2 + .15, z));
+    I.add(at(box(hw * 2 - .5, .12, .18, trim), 0, h - .06, z));
   }
-  // corner chamfers
-  for (const s of [-1, 1]) { const c = box(.7, .05, z1 - z0, M.wallBox); c.position.set(s * (hw - .24), h - .24, (z0 + z1) / 2); c.rotation.z = s * Math.PI / 4; I.add(c); }
-  // pipes along ceiling
-  const pipeRuns = [[-1.55, 2.55, .09, M.pipeRed], [-1.3, 2.7, .06, M.pipe], [1.5, 2.6, .1, M.pipe], [1.75, 2.35, .06, M.copper], [-1.85, .35, .05, M.yellow]];
+  // pipes along the ceiling corners
+  const pipeRuns = [[-1.75, 2.62, .08, M.pipeRed], [-1.5, 2.78, .05, M.pipe], [1.6, 2.7, .09, M.pipe], [1.85, 2.48, .05, M.copper]];
   for (const [x, y, r, m] of pipeRuns) { const p = cyl(r, r, z1 - z0 - .4, m, 10); p.rotation.x = Math.PI / 2; p.position.set(x, y, (z0 + z1) / 2 + .2); I.add(p); }
-  for (const z of [-0.8, 4.6, 8.8]) { const v = new THREE.Mesh(new THREE.TorusGeometry(.16, .03, 8, 18), M.red); at(v, -1.55, 2.38, z, Math.PI / 2); I.add(v); I.add(at(cyl(.03, .03, .14, M.dark), -1.55, 2.46, z)); }
-  // ceiling lamps
-  const lampGeo = new THREE.BoxGeometry(.7, .05, .18);
-  for (const z of [-4, -0.6, 2.4, 5.4, 8.6]) { I.add(at(new THREE.Mesh(lampGeo, M.lamp), 0, h - .03, z)); I.add(at(box(.82, .06, .3, M.dark), 0, h - .01, z)); }
-  // warm lights
-  const pl = (c, i, d, x, y, z) => { const l = new THREE.PointLight(c, i, d, 1.6); l.position.set(x, y, z); I.add(l); return l; };
-  R.lights = { cock: pl(0xffb070, 9, 9, 0, 2.6, -3.8), corr: pl(0xffd8b0, 8, 9, 0, 2.6, 1), eng: pl(0x58e8ff, 10, 9, 0, 1.8, 7.2), alarm: pl(0xff2a1a, 0, 14, 0, 2.7, 2) };
-  // red rotating alarm beacons
-  for (const z of [-3, 1.8, 6.4]) {
-    const g = new THREE.Group(); g.position.set(0, h - .1, z);
-    const b = cyl(.1, .12, .16, std({ color: 0x551010, emissive: 0xff2010, emissiveIntensity: 0, fog: false }), 12); g.add(b);
-    R.beacons.push(b); I.add(g);
-  }
+  // caged ceiling lamps
+  for (const z of [-4, -0.9, 2.2, 5.2, 8.4]) { I.add(at(box(.9, .05, .2, M.lamp), 0, h - .05, z)); I.add(at(box(1.0, .06, .32, trim), 0, h - .02, z)); for (const s of [-1, 1]) I.add(at(box(.02, .1, .32, trim), s * .45, h - .1, z)); }
+  const pl = (c, i, d, x, y, z) => { const l = new THREE.PointLight(c, i, d, 1.5); l.position.set(x, y, z); I.add(l); return l; };
+  R.lights = { cock: pl(0xffb878, 9, 9, 0, 2.6, -3.8), corr: pl(0xffe0bc, 9, 10, 0, 2.6, .6), eng: pl(0x58e8ff, 9, 10, .5, 2.2, 7.2), alarm: pl(0xff2a1a, 0, 14, 0, 2.7, 2) };
+  for (const z of [-3, 1.8, 6.4]) { const g = new THREE.Group(); g.position.set(0, h - .1, z); const b = cyl(.1, .12, .16, std({ color: 0x551010, emissive: 0xff2010, emissiveIntensity: 0, fog: false }), 12); g.add(b); R.beacons.push(b); I.add(g); }
+
   // ---- cockpit ----
-  const desk = box(4.2, .95, 1.1, M.dark); desk.position.set(0, .47, -6.0); I.add(desk);
+  const desk = box(4.2, .95, 1.1, M.dark); desk.position.set(0, .47, -6.0); I.add(desk); col(-2.3, 2.3, -6.7, -5.45);
   const deskTop = box(4.2, .08, 1.0, M.darker); deskTop.position.set(0, 1.0, -5.9); deskTop.rotation.x = -.35; I.add(deskTop);
   const scr = (t, w, hh, x, y, z, rx, ry = 0, k = 1.5) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), screenMat(t, k)); at(m, x, y, z, rx, ry); I.add(m); I.add(at(box(w + .08, hh + .08, .04, M.darker), x, y, z - .03, rx, ry)); return m; };
   scr(T.sys, .9, .45, -1.7, 1.08, -5.85, -.35);
   scr(T.depthGauge, .45, .45, -.2, 1.08, -5.85, -.35);
-  // sonar texture (dynamic)
   const sc = document.createElement('canvas'); sc.width = sc.height = 256; R.sonarCanvas = sc; R.sonarTex = new THREE.CanvasTexture(sc); R.sonarTex.colorSpace = THREE.SRGBColorSpace;
   scr(R.sonarTex, .55, .55, .45, 1.1, -5.84, -.35);
-  // nav console (right) with big round sonar
-  const nav = box(1.0, 1.1, .7, M.dark); nav.position.set(1.65, .55, -5.1); I.add(nav);
+  const nav = box(1.0, 1.1, .7, M.dark); nav.position.set(1.65, .55, -5.1); I.add(nav); col(1.15, 2.3, -5.45, -4.75);
   const ns = new THREE.Mesh(new THREE.CircleGeometry(.42, 40), screenMat(R.sonarTex, 1.8)); at(ns, 1.55, 1.42, -5.2, -.25, -.35); I.add(ns);
   const nr = new THREE.Mesh(new THREE.TorusGeometry(.44, .045, 10, 40), M.yellow); at(nr, 1.55, 1.42, -5.21, -.25, -.35); I.add(nr);
-  scr(T.sys, .5, .3, 2.0, 1.55, -4.45, 0, -Math.PI / 2 + .1, 1.2);
-  // buttons
-  const btnM = [new THREE.MeshBasicMaterial({ color: new THREE.Color(3, .4, .3), fog: false }), new THREE.MeshBasicMaterial({ color: new THREE.Color(.4, 3, .9), fog: false }), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, .3), fog: false })];
+  // overhead switch panel
+  I.add(at(box(2.6, .12, .9, M.dark), 0, h - .12, -5.6)); for (let i = 0; i < 10; i++) I.add(at(box(.08, .04, .08, i % 3 ? M.lampCool : M.lampRed), -1.1 + i * .24, h - .2, -5.4));
+  const btnM = [new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, .2, .15), fog: false }), new THREE.MeshBasicMaterial({ color: new THREE.Color(.2, 1.3, .45), fog: false }), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1, .15), fog: false })];
   for (let i = 0; i < 14; i++) { const b = box(.06, .03, .06, btnM[i % 3]); b.position.set(-1.9 + i * .28, 1.02, -5.62); b.rotation.x = -.35; I.add(b); }
-  // seats
-  const seat = (x, z) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z);
+  const seat = (x, z, ry = 0) => {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
     g.add(at(cyl(.08, .12, .45, M.pipe), 0, .22, 0)); g.add(at(box(.62, .14, .6, M.leather), 0, .5, 0));
     g.add(at(box(.62, .8, .14, M.leather), 0, .95, .32, -.12)); g.add(at(box(.4, .22, .12, M.leather), 0, 1.45, .38, -.12));
     for (const s of [-1, 1]) g.add(at(box(.08, .08, .5, M.dark), s * .34, .72, 0));
     I.add(g); return g;
   };
   seat(SEAT.pilot.x, SEAT.pilot.z); seat(SEAT.nav.x, SEAT.nav.z);
-  // yoke
+  col(SEAT.pilot.x - .3, SEAT.pilot.x + .3, SEAT.pilot.z - .25, SEAT.pilot.z + .42); col(SEAT.nav.x - .3, SEAT.nav.x + .3, SEAT.nav.z - .25, SEAT.nav.z + .42);
   const yoke = new THREE.Group(); yoke.position.set(SEAT.pilot.x, 1.0, -5.25);
   yoke.add(at(cyl(.035, .035, .49, M.dark), 0, -.11, -.025, -1.95));
   const wheel = new THREE.Group(); wheel.position.set(0, -.02, .2); wheel.rotation.x = -.7; wheel.scale.setScalar(.85);
-  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(.2, .03, 10, 30), M.darker));
-  wheel.add(box(.4, .04, .04, M.darker));
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(.2, .03, 10, 30), M.darker)); wheel.add(box(.4, .04, .04, M.darker));
   yoke.add(wheel); I.add(yoke); R.yoke = wheel;
   const thr = new THREE.Group(); thr.position.set(-.25, 1.02, -5.45); thr.add(at(cyl(.025, .025, .3, M.pipe), 0, .12, 0)); thr.add(at(new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), M.red), 0, .27, 0)); I.add(thr); R.throttle = thr;
-  // ---- corridor: port & starboard gunner stations ----
-  R.gunScreens = [];
-  for (const [key, side, cz] of [['tl', -1, SEAT.tl.z], ['tr', 1, SEAT.tr.z]]) {
-    const g = new THREE.Group(); g.position.set(side * (hw - .25), 0, cz); g.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-    g.add(at(box(1.1, 1.0, .5, M.dark), 0, .5, 0));
-    g.add(at(box(1.1, .75, .22, M.darker), 0, 1.45, .05, -.15));
-    const gc = document.createElement('canvas'); gc.width = 256; gc.height = 160; const gt = new THREE.CanvasTexture(gc); gt.colorSpace = THREE.SRGBColorSpace;
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(.95, .6), screenMat(gt, 1.5)); scr.position.set(0, 1.47, .17); scr.rotation.x = -.15; g.add(scr);
-    for (const s2 of [-1, 1]) { g.add(at(cyl(.03, .03, .26, M.pipe, 6), s2 * .32, 1.12, .3, .6)); g.add(at(box(.09, .12, .07, M.red), s2 * .32, 1.24, .38)); }
-    g.add(at(box(1.14, .06, .52, M.hazard), 0, 1.02, 0));
-    g.add(at(cyl(.22, .26, .5, M.dark, 14), 0, 2.6, .1));
-    const sign = document.createElement('canvas'); sign.width = 256; sign.height = 64; { const c2 = sign.getContext('2d'); c2.fillStyle = '#f2b705'; c2.fillRect(0, 0, 256, 64); c2.fillStyle = '#141414'; c2.font = 'bold 30px sans-serif'; c2.textAlign = 'center'; c2.fillText(side < 0 ? 'PORT GUN' : 'STARBOARD GUN', 128, 43); }
-    const st = new THREE.CanvasTexture(sign); st.colorSpace = THREE.SRGBColorSpace; g.add(at(new THREE.Mesh(new THREE.PlaneGeometry(.8, .2), new THREE.MeshBasicMaterial({ map: st, fog: false })), 0, 2.15, .02));
-    I.add(g); R.gunScreens.push({ canvas: gc, tex: gt });
-    const sg = new THREE.Group(); sg.position.set(SEAT[key].x, 0, cz); sg.rotation.y = SEAT[key].yaw;
-    sg.add(at(cyl(.08, .12, .45, M.pipe), 0, .22, 0)); sg.add(at(box(.6, .14, .58, M.leather), 0, .5, 0)); sg.add(at(box(.6, .75, .14, M.leather), 0, .92, .3, -.12)); I.add(sg);
-  }
-  const ext = cyl(.1, .1, .5, M.red); ext.position.set(-hw + .18, .5, -1.6); I.add(ext);
-  // ladder to top hatch
-  for (const s of [-1, 1]) I.add(at(cyl(.03, .03, 3, M.pipe, 8), 2.0, 1.5, -1.2 + s * .25));
-  for (let y = .3; y < 3; y += .35) { const r = cyl(.02, .02, .5, M.pipe, 6); r.rotation.x = Math.PI / 2; r.position.set(2.0, y, -1.2); I.add(r); }
-  // ---- claw station ----
-  {
-    const cs = new THREE.Group(); cs.position.set(2.02, 0, SEAT.claw.z);
-    cs.add(at(box(.5, 1.0, 1.15, M.dark), 0, .5, 0));
-    cs.add(at(box(.12, .7, 1.1, M.darker), -.1, 1.45, 0, 0, 0, .25));
-    const sc = document.createElement('canvas'); sc.width = 256; sc.height = 192; R.clawCanvas = sc; R.clawTex = new THREE.CanvasTexture(sc); R.clawTex.colorSpace = THREE.SRGBColorSpace;
-    const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(1.0, .62), screenMat(R.clawTex, 1.6)); scr2.position.set(-.18, 1.45, 0); scr2.rotation.set(0, -Math.PI / 2, 0); scr2.rotation.order = 'YXZ'; scr2.rotation.x = -.25; cs.add(scr2);
-    // twin joysticks
-    for (const z of [-.3, .3]) { cs.add(at(cyl(.025, .025, .22, M.pipe, 6), -.2, 1.1, z)); cs.add(at(new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 6), z < 0 ? M.red : M.yellow), -.2, 1.22, z)); }
-    cs.add(at(box(.52, .06, 1.2, M.hazard), 0, 1.02, 0));
-    I.add(cs);
-    const seatG = new THREE.Group(); seatG.position.set(SEAT.claw.x, 0, SEAT.claw.z); seatG.rotation.y = -Math.PI / 2;
-    seatG.add(at(cyl(.08, .12, .45, M.pipe), 0, .22, 0)); seatG.add(at(box(.6, .14, .58, M.leather), 0, .5, 0)); seatG.add(at(box(.6, .75, .14, M.leather), 0, .92, .3, -.12));
-    I.add(seatG);
-    const sign = document.createElement('canvas'); sign.width = 256; sign.height = 64; { const g = sign.getContext('2d'); g.fillStyle = '#f2b705'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#141414'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.fillText('CLAW ARM', 128, 46); }
-    const st = new THREE.CanvasTexture(sign); st.colorSpace = THREE.SRGBColorSpace; const sm = new THREE.Mesh(new THREE.PlaneGeometry(.8, .2), new THREE.MeshBasicMaterial({ map: st, fog: false })); sm.position.set(2.18, 2.3, SEAT.claw.z); sm.rotation.y = -Math.PI / 2; I.add(sm);
-  }
-  // ---- holo table ----
+  { const pz = -3.3; I.add(at(cyl(.09, .09, 1.1, M.pipe, 10), .15, 2.45, pz)); I.add(at(box(.24, .16, .3, M.dark), .15, 1.85, pz)); }
+
+  // ---- command deck: holo table (port), claw station (starboard) ----
   {
     const ht = new THREE.Group(); ht.position.set(HOLO.x, 0, HOLO.z);
     ht.add(at(cyl(.45, .5, .95, M.dark, 20), 0, .47, 0)); ht.add(at(new THREE.Mesh(new THREE.TorusGeometry(.47, .04, 8, 30), M.yellow), 0, .96, 0, Math.PI / 2));
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(.44, 30), new THREE.MeshBasicMaterial({ color: new THREE.Color(.2, 1.4, 1.8), fog: false })); pad.rotation.x = -Math.PI / 2; pad.position.y = .97; ht.add(pad);
+    const pd = new THREE.Mesh(new THREE.CircleGeometry(.44, 30), new THREE.MeshBasicMaterial({ color: new THREE.Color(.2, 1.4, 1.8), fog: false })); pd.rotation.x = -Math.PI / 2; pd.position.y = .97; ht.add(pd);
     const N = 26; const hp = new Float32Array(N * N * 3); const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.BufferAttribute(hp, 3));
     const holo = new THREE.Points(hg, new THREE.PointsMaterial({ size: .028, color: new THREE.Color(.4, 2.6, 3.2), transparent: true, opacity: .85, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
     holo.position.y = 1.05; holo.frustumCulled = false; ht.add(holo); R.holo = { pts: holo, N, pos: hp };
     const subIcon = new THREE.Mesh(new THREE.ConeGeometry(.03, .09, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 2.6, .3), fog: false })); subIcon.rotation.x = -Math.PI / 2; ht.add(subIcon); R.holo.icon = subIcon;
     const beamC = new THREE.Mesh(new THREE.CylinderGeometry(.44, .44, .55, 30, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(.1, .5, .6), transparent: true, opacity: .12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); beamC.position.y = 1.25; ht.add(beamC);
-    I.add(ht);
+    I.add(ht); col(HOLO.x - .5, HOLO.x + .5, HOLO.z - .5, HOLO.z + .5);
   }
-  // periscope + hanging cables
-  { const pz = -3.3; I.add(at(cyl(.09, .09, 1.1, M.pipe, 10), .15, 2.45, pz)); I.add(at(box(.24, .16, .3, M.dark), .15, 1.85, pz)); for (const s of [-1, 1]) I.add(at(cyl(.02, .02, .3, M.dark, 6), .15 + s * .16, 1.85, pz, 0, 0, Math.PI / 2)); }
-  { const cm = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: .6, fog: false }); const sags = [[-1.4, -1.6, 1.0], [1.2, 4.3, 6.5], [-.8, 5.2, 8.8], [.9, -2.0, -0.4]];
-    for (const [x, z0, z1] of sags) { const c = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 2.9, z0), new THREE.Vector3(x + .05, 2.55, (z0 + z1) / 2), new THREE.Vector3(x, 2.9, z1)]); I.add(new THREE.Mesh(new THREE.TubeGeometry(c, 12, .025, 5), cm)); } }
-  // ---- engine room ----
-  const core = new THREE.Group(); core.position.set(0, 0, 8.0);
-  core.add(at(cyl(.95, 1.05, .35, M.dark, 24), 0, .17, 0)); core.add(at(cyl(.95, 1.05, .35, M.dark, 24), 0, h - .17, 0));
-  const glassC = new THREE.Mesh(new THREE.CylinderGeometry(.62, .62, 2.3, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0x9fe8ff, transparent: true, opacity: .18, roughness: .05, metalness: .5, fog: false, side: THREE.DoubleSide, depthWrite: false })); glassC.position.y = 1.5; core.add(glassC);
+  {
+    const cz = SEAT.claw.z; const cs = new THREE.Group(); cs.position.set(2.0, 0, cz);
+    cs.add(at(box(.45, 1.0, 1.15, M.dark), 0, .5, 0)); cs.add(at(box(.12, .75, 1.1, M.darker), -.08, 1.45, 0, 0, 0, .25));
+    const csc = document.createElement('canvas'); csc.width = 256; csc.height = 192; R.clawCanvas = csc; R.clawTex = new THREE.CanvasTexture(csc); R.clawTex.colorSpace = THREE.SRGBColorSpace;
+    const scr2 = new THREE.Mesh(new THREE.PlaneGeometry(1.0, .62), screenMat(R.clawTex, 1.6)); scr2.position.set(-.16, 1.45, 0); scr2.rotation.order = 'YXZ'; scr2.rotation.set(-.25, -Math.PI / 2, 0); cs.add(scr2);
+    for (const z of [-.3, .3]) { cs.add(at(cyl(.025, .025, .22, M.pipe, 6), -.2, 1.1, z)); cs.add(at(new THREE.Mesh(new THREE.SphereGeometry(.05, 8, 6), z < 0 ? M.red : M.yellow), -.2, 1.22, z)); }
+    cs.add(at(box(.47, .06, 1.2, M.hazard), 0, 1.02, 0)); I.add(cs); col(1.75, 2.3, cz - .6, cz + .6);
+    seat(SEAT.claw.x, cz, -Math.PI / 2); col(SEAT.claw.x - .1, SEAT.claw.x + .32, cz - .3, cz + .3);
+    sign('CLAW ARM', .8, .2, hw - .02, 2.35, cz, -Math.PI / 2);
+  }
+  // lockers (port) and breathing-gear rack (starboard) between the hatches and the hold
+  for (let k = 0; k < 3; k++) { const lk = new THREE.Group(); lk.position.set(-hw + .24, 0, 2.55 + k * .42); lk.add(at(box(.44, 2.1, .4, std({ color: [0x3d5a6e, 0x4a5e52, 0x5e4a3d][k], roughness: .5, metalness: .6, fog: false })), 0, 1.05, 0)); for (let v = 0; v < 4; v++) lk.add(at(box(.02, .02, .3, M.darker), .23, 1.6 + v * .06, 0)); lk.add(at(box(.03, .14, .03, M.pipe), .23, 1.1, .12)); I.add(lk); }
+  col(-2.3, -1.72, 2.3, 3.7);
+  { const rk = new THREE.Group(); rk.position.set(hw - .2, 0, 2.95); rk.add(at(box(.36, .1, 1.2, trim), 0, .9, 0)); rk.add(at(box(.36, .1, 1.2, trim), 0, 2.0, 0));
+    for (let k = 0; k < 3; k++) { rk.add(at(cyl(.14, .14, .85, std({ color: 0xf2b705, roughness: .4, metalness: .4, fog: false }), 12), 0, 1.4, -.38 + k * .38)); rk.add(at(cyl(.06, .06, .12, M.pipe, 8), 0, 1.88, -.38 + k * .38)); }
+    rk.add(at(cyl(.1, .1, .5, M.red, 12), 0, .35, .4)); I.add(rk); col(1.78, 2.3, 2.3, 3.6); sign('O₂ · FIRST AID', .9, .18, hw - .02, 2.3, 2.95, -Math.PI / 2, '#0d2a1a', '#4dff8f'); }
+
+  // ---- engine room: reactor (starboard), seals bay, hose reel ----
+  const core = new THREE.Group(); core.position.set(1.3, 0, 7.9);
+  core.add(at(cyl(.8, .9, .35, M.dark, 24), 0, .17, 0)); core.add(at(cyl(.8, .9, .35, M.dark, 24), 0, h - .17, 0));
+  const glassC = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 2.3, 28, 1, true), new THREE.MeshStandardMaterial({ color: 0x9fe8ff, transparent: true, opacity: .18, roughness: .05, metalness: .5, fog: false, side: THREE.DoubleSide, depthWrite: false })); glassC.position.y = 1.5; core.add(glassC);
   const coreM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 3.5, 4.5), fog: false });
-  const inner = cyl(.22, .22, 2.2, coreM, 16); inner.position.y = 1.5; core.add(inner); R.core = inner;
-  for (let k = 0; k < 4; k++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.66, .04, 8, 28), M.copper); ring.rotation.x = Math.PI / 2; ring.position.y = .6 + k * .6; core.add(ring); }
-  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; core.add(at(cyl(.05, .05, 2.3, M.pipe, 6), Math.cos(a) * .75, 1.5, Math.sin(a) * .75)); }
-  I.add(core);
-  // pumps
-  for (let k = 0; k < 2; k++) {
-    const pz = 5.4 + k * 1.4; I.add(at(box(.8, 1.0, 1.0, M.dark), hw - .5, .5, pz));
-    const wh = new THREE.Mesh(new THREE.TorusGeometry(.22, .04, 8, 20), M.yellow); at(wh, hw - .92, .8, pz, 0, Math.PI / 2); I.add(wh); R.props.push(wh);
-    I.add(at(cyl(.08, .08, 2.0, M.pipeRed), hw - .5, 2.0, pz));
-  }
-  // cargo crates
-  // storage hold: racks along the port wall of the rear room, 3 shelves × 6 bays × 2 deep = 36 spaces
+  const inner = cyl(.2, .2, 2.2, coreM, 16); inner.position.y = 1.5; core.add(inner); R.core = inner;
+  for (let k = 0; k < 4; k++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.58, .04, 8, 28), M.copper); ring.rotation.x = Math.PI / 2; ring.position.y = .6 + k * .6; core.add(ring); }
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; core.add(at(cyl(.05, .05, 2.3, M.pipe, 6), Math.cos(a) * .66, 1.5, Math.sin(a) * .66)); }
+  I.add(core); col(0.42, 2.3, 7.0, 8.8);
+  sign('REACTOR', .8, .2, .4, 2.55, 7.9, -Math.PI / 2, '#0b2a33', '#5fe3ff');
+  // bulkhead-seal machinery bay
+  { const mb = new THREE.Group(); mb.position.set(hw - .3, 0, 5.4); mb.add(at(box(.6, 1.6, 2.0, M.dark), 0, .8, 0)); for (let k = 0; k < 3; k++) { mb.add(at(new THREE.Mesh(new THREE.TorusGeometry(.18, .04, 8, 18), M.yellow), -.31, 1.1, -.6 + k * .6, 0, Math.PI / 2)); mb.add(at(box(.02, .22, .4, ledC), -.31, .5, -.6 + k * .6)); }
+    mb.add(at(cyl(.08, .08, 1.4, M.pipeRed), 0, 2.3, -.4)); mb.add(at(cyl(.08, .08, 1.4, M.pipe), 0, 2.3, .4)); I.add(mb); col(1.6, 2.3, 4.35, 6.45); sign('SEALS', .6, .18, hw - .62, 1.85, 5.4, -Math.PI / 2); }
+  // bilge hose reel — grab the hose while docked to hoover water out
+  { const hr = new THREE.Group(); hr.position.set(-hw + .45, 0, 8.75); hr.add(at(box(.7, .2, .9, trim), 0, .1, 0));
+    const drum = cyl(.42, .42, .55, std({ color: 0xf2b705, roughness: .45, metalness: .3, fog: false }), 20); drum.rotation.x = Math.PI / 2; drum.position.y = .75; hr.add(drum);
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(.36, .07, 8, 24), std({ color: 0x1b1f24, roughness: .7, fog: false })); coil.position.y = .75; hr.add(coil);
+    for (const s of [-1, 1]) hr.add(at(box(.06, .9, .06, trim), 0, .45, s * .3));
+    const noz = new THREE.Group(); noz.position.set(.3, 1.25, 0); noz.add(at(cyl(.05, .09, .45, M.dark, 10), 0, 0, 0, 0, 0, .3)); hr.add(noz); R.hoseNozzle = noz;
+    I.add(hr); R.hoseReel = hr; col(-2.3, -1.4, 8.25, 9.25); sign('BILGE HOSE', .8, .18, -hw + .02, 2.05, 8.75, Math.PI / 2); }
+
+  // ---- storage hold: racks along the port wall, 3 shelves × 6 bays × 2 deep ----
   {
     const rackM = std({ color: 0x3a4148, roughness: .5, metalness: .7, fog: false });
     const shelfY = [.05, .72, 1.39], bayZ = [4.45, 4.93, 5.41, 5.89, 6.37, 6.85], deepX = [-1.98, -1.5];
-    for (const z of [4.2, 7.1]) for (const x of [-2.2, -1.27]) I.add(at(box(.06, 2.1, .06, rackM), x, 1.05, z));
-    for (const y of shelfY) I.add(at(box(1.0, .04, 2.95, rackM), -1.73, y, 5.65));
-    I.add(at(box(1.0, .04, 2.95, rackM), -1.73, 2.06, 5.65));
-    for (const y of shelfY) I.add(at(box(.03, .06, 2.95, M.hazard), -1.22, y + .05, 5.65));
-    const cellLine = new THREE.LineBasicMaterial({ color: new THREE.Color(.25, 1.4, 1.2), transparent: true, opacity: .5, fog: false });
+    I.add(at(box(.04, 2.1, 2.95, std({ color: 0x1a2a33, roughness: .6, metalness: .3, emissive: 0x0a2a33, emissiveIntensity: .6, fog: false })), -2.17, 1.05, 5.65));
+    for (const z of [4.2, 7.1]) for (const x of [-2.15, -1.27]) I.add(at(box(.08, 2.1, .08, M.yellow), x, 1.05, z));
+    for (const y of [...shelfY, 2.06]) { I.add(at(box(1.0, .04, 2.95, rackM), -1.73, y, 5.65)); I.add(at(box(.03, .06, 2.95, M.hazard), -1.22, y + .05, 5.65)); }
+    for (const y of shelfY) I.add(at(box(.02, .02, 2.9, ledC), -2.1, y + .6, 5.65));
+    const cellLine = new THREE.LineBasicMaterial({ color: new THREE.Color(.25, 1.4, 1.2), transparent: true, opacity: .45, fog: false });
     const cellGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(.42, .6, .44));
     R.hold = [];
     for (let s = 0; s < 3; s++) for (let b = 0; b < 6; b++) for (let d = 0; d < 2; d++) {
       const p = new THREE.Vector3(deepX[d], shelfY[s] + .34, bayZ[b]); const outline = new THREE.LineSegments(cellGeo, cellLine); outline.position.copy(p); I.add(outline);
       R.hold.push({ p, outline });
     }
-    const sign = document.createElement('canvas'); sign.width = 256; sign.height = 64; { const g = sign.getContext('2d'); g.fillStyle = '#f2b705'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#141414'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'; g.fillText('STORAGE HOLD', 128, 45); }
-    const st = new THREE.CanvasTexture(sign); st.colorSpace = THREE.SRGBColorSpace; const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.0, .25), new THREE.MeshBasicMaterial({ map: st, fog: false })); sm.position.set(-1.2, 2.35, 4.05); I.add(sm);
-    // hold capacity display (canvas)
-    const hc = document.createElement('canvas'); hc.width = 256; hc.height = 128; R.holdCanvas = hc; R.holdTex = new THREE.CanvasTexture(hc); R.holdTex.colorSpace = THREE.SRGBColorSpace;
-    const hs = new THREE.Mesh(new THREE.PlaneGeometry(.7, .35), new THREE.MeshBasicMaterial({ map: R.holdTex, color: new THREE.Color(1.5, 1.5, 1.5), fog: false })); hs.position.set(-1.2, 1.75, 4.06); I.add(hs);
-    I.add(at(box(1.1, .05, 3.0, M.hazard), -1.73, .005, 5.65));
+    col(-2.3, -1.2, 4.15, 7.15);
+    // big readable signage: one facing you as you come through the bulkhead, one facing the walkway
+    sign('STORAGE HOLD', 1.25, .28, -1.5, 2.05, 3.64, Math.PI);
+    sign('STORAGE HOLD', 2.3, .3, -1.18, 2.42, 5.65, Math.PI / 2);
+    const hl = new THREE.PointLight(0xbfe8ff, 5, 5, 1.6); hl.position.set(-1.2, 2.4, 5.65); I.add(hl);
+    // hold capacity screen on the rack end, eye height, facing the walkway
+    const hc = document.createElement('canvas'); hc.width = 512; hc.height = 288; R.holdCanvas = hc; R.holdTex = new THREE.CanvasTexture(hc); R.holdTex.colorSpace = THREE.SRGBColorSpace; R.holdTex.anisotropy = 4;
+    const hs = new THREE.Mesh(new THREE.PlaneGeometry(.8, .45), new THREE.MeshBasicMaterial({ map: R.holdTex, color: new THREE.Color(1.4, 1.4, 1.4), fog: false })); at(hs, -1.17, 1.62, 4.62, 0, Math.PI / 2); I.add(hs);
+    I.add(at(box(.04, .53, .88, M.darker), -1.2, 1.62, 4.62));
+    // and a second copy by the doorway
+    const hs2 = new THREE.Mesh(new THREE.PlaneGeometry(.8, .45), hs.material); at(hs2, -1.5, 1.45, 3.635, 0, Math.PI); I.add(hs2); I.add(at(box(.88, .53, .04, M.darker), -1.5, 1.45, 3.655));
   }
   // ---- exterior hull ----
   const E = new THREE.Group(); sub.add(E); R.exterior = E;
@@ -427,17 +415,39 @@ export function buildSub() {
   E.add(at(new THREE.Mesh(new THREE.TorusGeometry(1.5, .12, 8, 28), M.hullYellow), 0, 1.5, 12.4));
   const mprop = new THREE.Group(); mprop.position.set(0, 1.5, 11.8); for (let b = 0; b < 5; b++) { const bl = box(.28, 1.25, .05, M.copper); bl.position.y = .6; const piv = new THREE.Group(); piv.rotation.z = b / 5 * Math.PI * 2; bl.rotation.y = .5; piv.add(bl); mprop.add(piv); } mprop.add(new THREE.Mesh(new THREE.SphereGeometry(.28, 10, 8), M.hullDark)); E.add(mprop); R.props.push(mprop);
   E.add(at(cyl(.3, .5, 1.6, M.hullDark, 10), 0, 1.5, 11.1, Math.PI / 2)); R.tailParts.push(...E.children.slice(nT));
-  // ---- side gun turrets ----
+  // ---- ball turrets: gimballed glass-fronted pods on each flank — you climb in through the hatch ----
   R.turrets = TURRETS.map(TT => {
-    const base = new THREE.Group(); base.position.set(...TT.pos); E.add(base);
-    base.add(at(cyl(.75, .95, .45, M.hullDark, 18), 0, -.15, 0));
+    const base = new THREE.Group(); base.position.set(...TT.pos); sub.add(base);
+    // fixed collar where the ball meets the hull
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(1.12, .16, 12, 36), M.hullDark); collar.rotation.y = Math.PI / 2; collar.position.x = -TT.side * .55; base.add(collar);
     const yawG = new THREE.Group(); base.add(yawG); yawG.rotation.y = turretBaseYaw(TT.side);
-    yawG.add(new THREE.Mesh(new THREE.SphereGeometry(.7, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.hullYellow));
-    const pitchG = new THREE.Group(); pitchG.position.y = .25; yawG.add(pitchG);
-    pitchG.add(box(.9, .5, .9, M.hullDark));
-    for (const s of [-1, 1]) { const b = cyl(.09, .11, 2.2, M.hullDark, 10); b.rotation.x = Math.PI / 2; b.position.set(s * .22, 0, -1.3); pitchG.add(b); const tip = cyl(.13, .13, .25, M.hullYellow, 10); tip.rotation.x = Math.PI / 2; tip.position.set(s * .22, 0, -2.35); pitchG.add(tip); }
-    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0x9ff6ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); flash.scale.setScalar(2.4); flash.position.set(0, 0, -2.7); pitchG.add(flash);
-    return { base, yawG, pitchG, flash, side: TT.side };
+    const pitchG = new THREE.Group(); yawG.add(pitchG);
+    const RB = 1.2;
+    // outer shell: open at the back (towards the hull) so you can see in through the hatch
+    const shellG = new THREE.SphereGeometry(RB, 32, 20, 0, Math.PI * 2, 0, Math.PI * .72); shellG.rotateX(-Math.PI / 2); // opening faces +z (back)
+    const outer = new THREE.Mesh(shellG, M.hullYellow); pitchG.add(outer);
+    // front window cut-out ring + glass
+    const winR = new THREE.Mesh(new THREE.TorusGeometry(.62, .09, 12, 32), M.hullDark); winR.position.z = -RB * .84; pitchG.add(winR);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(.62, 32), new THREE.MeshStandardMaterial({ color: 0x8fd6ff, transparent: true, opacity: .14, roughness: .02, metalness: 1, envMapIntensity: 2.5, depthWrite: false, side: THREE.DoubleSide })); glass.position.z = -RB * .86; glass.rotation.y = Math.PI; pitchG.add(glass);
+    // inner padded shell (seen from inside / through the hatch), with the window hole
+    const innerG = new THREE.SphereGeometry(RB - .06, 28, 16, 0, Math.PI * 2, Math.PI * .2, Math.PI * .52); innerG.rotateX(-Math.PI / 2);
+    const innerS = new THREE.Mesh(innerG, std({ map: T.panelBox, color: 0x262c33, roughness: .8, metalness: .3, side: THREE.BackSide, fog: false })); pitchG.add(innerS);
+    // seat, hand grips and gunsight inside
+    const st = new THREE.Group(); st.position.set(0, -.75, .15); st.add(at(box(.55, .12, .5, M.leather), 0, .32, 0)); st.add(at(box(.55, .7, .12, M.leather), 0, .7, .28, -.15)); st.add(at(cyl(.06, .1, .3, M.pipe), 0, .12, 0)); pitchG.add(st);
+    for (const s of [-1, 1]) { pitchG.add(at(cyl(.025, .025, .25, M.pipe, 6), s * .28, -.05, -.42, .5)); pitchG.add(at(box(.07, .14, .07, M.red), s * .28, .07, -.5)); }
+    // twin cannons on the flanks of the ball
+    const barrels = [];
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(s * (RB - .05), -.05, -.2); pitchG.add(g);
+      g.add(at(box(.34, .4, .9, M.hullDark), 0, 0, .1));
+      const b = cyl(.08, .1, 2.4, M.hullDark, 12); b.rotation.x = Math.PI / 2; b.position.z = -1.3; g.add(b);
+      const tip = cyl(.13, .13, .3, M.hullYellow, 12); tip.rotation.x = Math.PI / 2; tip.position.z = -2.45; g.add(tip);
+      for (let k = 0; k < 3; k++) { const fin = cyl(.12, .12, .05, M.hullDark, 10); fin.rotation.x = Math.PI / 2; fin.position.z = -.6 - k * .3; g.add(fin); }
+      barrels.push(g);
+    }
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.08, 10, 8), M.lampRed); lamp.position.set(0, RB, 0); pitchG.add(lamp);
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0x9ff6ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); flash.scale.setScalar(2.6); flash.position.set(0, -.05, -2.9); pitchG.add(flash);
+    return { base, yawG, pitchG, flash, side: TT.side, outer, innerS, glass, barrels };
   });
 
   // claw mount (belly)
@@ -486,7 +496,7 @@ export function buildSub() {
     const wc = document.createElement('canvas'); wc.width = 256; wc.height = 64; { const g = wc.getContext('2d'); g.fillStyle = '#2a3038'; g.fillRect(0, 0, 256, 64); for (let x = 10; x < 256; x += 40) { g.fillStyle = '#ffd890'; g.fillRect(x, 22, 24, 16); } }
     const wt = new THREE.CanvasTexture(wc); wt.colorSpace = THREE.SRGBColorSpace; wt.wrapS = THREE.RepeatWrapping; wt.repeat.x = 3;
     const shell = new THREE.Mesh(new THREE.BoxGeometry(sw * 2 + .6, sh + .6, sz1 - sz0 + .6), std({ map: wt, emissiveMap: wt, emissive: 0xffc080, emissiveIntensity: 1.4, roughness: .5, metalness: .5 })); shell.position.set(0, sh / 2, (sz0 + sz1) / 2); ST.add(shell);
-    const tun = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, sz0 - 10 + .4, 16), std({ color: 0x8a949c, metalness: .6, roughness: .5 })); tun.rotation.x = Math.PI / 2; tun.position.set(0, 1.25, (10 + sz0) / 2); ST.add(tun);
+    const tun = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, sz0 - 10.3, 16, 1, true), std({ color: 0x8a949c, metalness: .6, roughness: .5 })); tun.rotation.x = Math.PI / 2; tun.position.set(0, 1.25, (10.3 + sz0) / 2); ST.add(tun);
   }
   // ---- water inside ----
   const wm = new THREE.ShaderMaterial({

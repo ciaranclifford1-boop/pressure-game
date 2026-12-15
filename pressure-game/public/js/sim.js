@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, STATION, levelOf } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WR } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
@@ -44,13 +44,14 @@ export function tpos(S, id) {
 export function clawWorld(S, cl = S.cl) { const [x, y, z, yaw] = S.sub; const c = Math.cos(yaw), s = Math.sin(yaw); return [x + cl[0] * c + cl[2] * s, y + cl[1], z - cl[0] * s + cl[2] * c]; }
 export function subToWorld(S, lx, ly, lz) { const [x, y, z, yaw] = S.sub; const c = Math.cos(yaw), s = Math.sin(yaw); return [x + lx * c + lz * s, y + ly, z - lx * s + lz * c]; }
 export function turretDir(S, i, aim) { // world direction of turret i given [yawOffset, pitch]
-  const a = turretBaseYaw(TURRETS[i].side) + clamp(aim[0], -1.45, 1.45), p = clamp(aim[1], -1.1, 1.0);
+  const a = turretBaseYaw(TURRETS[i].side) + clamp(aim[0], -TURRET_YAW, TURRET_YAW), p = clamp(aim[1], TURRET_PITCH[0], TURRET_PITCH[1]);
   const lx = -Math.sin(a) * Math.cos(p), ly = Math.sin(p), lz = -Math.cos(a) * Math.cos(p); const yaw = S.sub[3]; const c = Math.cos(yaw), s = Math.sin(yaw);
   return [lx * c + lz * s, ly, -lx * s + lz * c];
 }
 
 function spawnLeak(S) {
   const used = new Set(S.lk.map(l => l[1])); const free = []; for (let i = 0; i < LEAK_SLOTS.length; i++) if (!used.has(i)) free.push(i);
+  S.fl = Math.min(1, S.fl + .035 * UPG.pumps.vals[S.up[4]]);
   if (!free.length) { S.fl = Math.min(1, S.fl + .05); return; }
   const slot = free[(Math.random() * free.length) | 0]; S.lk.push([nid(S), slot, 0]); ev(S, 'leak', slot);
 }
@@ -125,7 +126,7 @@ export function hostStep(S, dt, crew) {
     if (g + 2.3 - y > 3) { if (Math.abs(spd) > 6 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } x = px; z = pz; spd *= -.25; g = gAt(x, z); }
     const fl = g + 2.3;
     if (y < fl) { const pen = fl - y; y = fl; if ((pen > .35 && Math.abs(spd) > 5.5 || vy < -4.5) && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; spd *= .5; } if (vy < 0) vy = 0; }
-    y = Math.min(y, -6.5); x = clamp(x, -2750, 2750); z = clamp(z, -2750, 2750);
+    y = Math.min(y, -6.5); x = clamp(x, -WR + 250, WR - 250); z = clamp(z, -WR + 250, WR - 250);
     for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - o.z); if (od < 18 && Math.abs(y - o.dock.y) < 60) { x = o.x + (x - o.x) / od * 18; z = o.z + (z - o.z) / od * 18; spd *= .5; } }
     if (H.undockT <= 0) for (const o of OUTPOSTS) {
       const D = o.dock;
@@ -146,8 +147,10 @@ export function hostStep(S, dt, crew) {
   else H.crushT = Math.max(H.crushT, 3.5);
 
   // ---- flooding & repair ----
-  const pump = UPG.pumps.vals[S.up[4]];
-  S.fl = clamp(S.fl + (S.lk.length * .0105 - pump - (S.dk ? .06 : 0)) * dt, 0, 1);
+  // water only comes in through open leaks and never drains at sea — hoover it out at an outpost
+  const seal = UPG.pumps.vals[S.up[4]];
+  let vac = 0; if (S.dk) for (const c of crew) if (c.p.vac) vac++;
+  S.fl = clamp(S.fl + (S.lk.length * .009 * seal - vac * .045) * dt, 0, 1);
   for (let i = S.lk.length - 1; i >= 0; i--) {
     const l = S.lk[i]; let rate = S.dk ? .5 : 0;
     for (const c of crew) if (c.p.patch === l[0]) rate += .8;
@@ -194,12 +197,12 @@ export function hostStep(S, dt, crew) {
   // ---- crew actions ----
   for (const c of crew) {
     const a = S.ack[c.id], p = c.p;
-    while (a.length < 7) a.push(0);
+    while (a.length < 8) a.push(0);
     if (p.fire && p.fire !== a[1]) { a[1] = p.fire; if (c.id === S.pi && H.shotCd <= 0 && !S.dk) bowFire(S, x, y, z, fx, fz); }
     if (p.ping && p.ping !== a[2]) { a[2] = p.ping; if (c.id === S.nv && H.pingCd <= 0) { doPing(S); H.pingCd = 5; } }
     if (c.id === S.nv && p.wp !== undefined) S.wp = p.wp || 0;
     // turrets
-    TURRETS.forEach((T, i) => { if (S[T.seat] !== c.id) return; const aim = Array.isArray(p.ta) ? p.ta : [0, 0]; S.tu[i] = [clamp(+aim[0] || 0, -1.45, 1.45), clamp(+aim[1] || 0, -1.1, 1)]; if (p.tf && H.tcd[i] <= 0 && !S.dk) turretFire(S, i); });
+    TURRETS.forEach((T, i) => { if (S[T.seat] !== c.id) return; const aim = Array.isArray(p.ta) ? p.ta : [0, 0]; const tap = p.tfc && p.tfc !== a[7]; if (tap) a[7] = p.tfc; S.tu[i] = [clamp(+aim[0] || 0, -TURRET_YAW, TURRET_YAW), clamp(+aim[1] || 0, TURRET_PITCH[0], TURRET_PITCH[1])]; if ((p.tf || tap) && H.tcd[i] <= 0 && !S.dk) turretFire(S, i); });
     // release boss blood (pilot)
     if (p.rel && p.rel !== a[6]) {
       a[6] = p.rel;
@@ -251,11 +254,9 @@ export function hostStep(S, dt, crew) {
       let d = Math.hypot(s[1] - c[2], s[2] - c[3], s[3] - c[4]);
       if (a.segs) for (const q of a.segs) d = Math.min(d, Math.hypot(s[1] - q[0], s[2] - q[1], s[3] - q[2]));
       if (d < C.r * sc + 1.4) {
-        hit = true; a.hp -= s[8] || 2; c[7] = Math.max(0, a.hp / (a.mhp || C.hp)); ev(S, 'zap', [Math.round(s[1]), Math.round(s[2]), Math.round(s[3])]);
-        if (a.hp <= 0) {
-          a.mode = 4; a.t = 5; c[6] = 4; H.lastKill = [c[2], c[4]];
-          if (!c[8]) { const b = Math.round(C.bounty * (1 + depth / 3000) / 10) * 10; S.st.kills++; S.m += b; S.st.earned += b; ev(S, 'kill', [c[1], b]); }
-        } else if (!a.boss && (a.mode === 2 || Math.random() < .5)) { a.mode = 3; a.t = 2.5; }
+        hit = true; hurtCreature(S, c, s[8] || 2, depth); ev(S, 'zap', [Math.round(s[1]), Math.round(s[2]), Math.round(s[3])]);
+        if (s[9]) { ev(S, 'boom', [Math.round(s[1]), Math.round(s[2]), Math.round(s[3]), s[9]]); for (const o of S.cr) { if (o === c || o[6] === 4) continue; const od = Math.hypot(o[2] - s[1], o[3] - s[2], o[4] - s[3]); if (od < s[9] + CTYPE[CTYPES[o[1]]].r) hurtCreature(S, o, s[8] * .6, depth); } }
+        if (s[10]) { let from = c; const done = new Set([c]); for (let j = 0; j < s[10]; j++) { let best = null, bd = 28; for (const o of S.cr) { if (done.has(o) || o[6] === 4) continue; const od = Math.hypot(o[2] - from[2], o[3] - from[3], o[4] - from[4]); if (od < bd) { bd = od; best = o; } } if (!best) break; done.add(best); ev(S, 'arc', [Math.round(from[2]), Math.round(from[3]), Math.round(from[4]), Math.round(best[2]), Math.round(best[3]), Math.round(best[4])]); hurtCreature(S, best, s[8] * .5, depth); from = best; } }
         break;
       }
     }
@@ -328,6 +329,14 @@ export function hostStep(S, dt, crew) {
   H.saveT -= dt; if (H.saveT <= 0) { H.saveT = 4; saveState(S); }
 }
 
+function hurtCreature(S, c, dmg, depth) {
+  const C = CTYPE[CTYPES[c[1]]]; const a = H.ai.get(c[0]); if (!a || c[6] === 4) return;
+  a.hp -= dmg; c[7] = Math.max(0, a.hp / (a.mhp || C.hp));
+  if (a.hp <= 0) {
+    a.mode = 4; a.t = 5; c[6] = 4; H.lastKill = [c[2], c[4]];
+    if (!c[8]) { const b = Math.round(C.bounty * (1 + depth / 3000) / 10) * 10; S.st.kills++; S.m += b; S.st.earned += b; ev(S, 'kill', [c[1], b]); }
+  } else if (!a.boss && (a.mode === 2 || Math.random() < .5)) { a.mode = 3; a.t = 2.5; }
+}
 function bowFire(S, x, y, z, fx, fz) {
   H.shotCd = .75 - S.up[3] * .09;
   const ox = x + fx * 10.5, oy = y + 1.0, oz = z + fz * 10.5;
@@ -336,14 +345,20 @@ function bowFire(S, x, y, z, fx, fz) {
   S.sh.push([S.nid++, ox, oy, oz, dx, dy, dz, 1.7, 2 * UPG.cannon.vals[S.up[3]]]); ev(S, 'fire');
 }
 function turretFire(S, i) {
-  const lv = S.up[8] || 0; H.tcd[i] = .34 - lv * .045;
-  const T = TURRETS[i]; const d = turretDir(S, i, S.tu[i]); const m = subToWorld(S, T.pos[0], T.pos[1] + .2, T.pos[2]);
+  const U8 = k => UPG[k].vals[S.up[UPK.indexOf(k)] || 0];
+  H.tcd[i] = 1 / U8('trate');
+  const T = TURRETS[i]; const d = turretDir(S, i, S.tu[i]); const m = subToWorld(S, T.pos[0], T.pos[1], T.pos[2]);
   // slight aim assist toward a creature close to the crosshair
-  let dx = d[0], dy = d[1], dz = d[2], bestDot = .993;
+  let dx = d[0], dy = d[1], dz = d[2], bestDot = .994;
   for (const c of S.cr) { if (c[6] === 4) continue; const vx = c[2] - m[0], vy = c[3] - m[1], vz = c[4] - m[2], n = Math.hypot(vx, vy, vz); if (n > 160) continue; const dot = (vx * d[0] + vy * d[1] + vz * d[2]) / n; if (dot > bestDot) { bestDot = dot; dx = vx / n; dy = vy / n; dz = vz / n; } }
-  S.sh.push([S.nid++, m[0] + dx * 2.2, m[1] + dy * 2.2, m[2] + dz * 2.2, dx, dy, dz, 1.6, 2 * UPG.turret.vals[lv]]); ev(S, 'tfire', i);
+  const n = U8('tmulti'), dmg = 1.6 * U8('tdmg'), boom = U8('tboom'), chain = U8('tchain');
+  for (let k = 0; k < n; k++) {
+    const sp = n > 1 ? (k / (n - 1) - .5) * .06 * Math.min(n, 3) : 0; // fan the barrels out a touch
+    const ex = dx + (-dz) * sp, ez = dz + dx * sp, l = Math.hypot(ex, dy, ez);
+    S.sh.push([S.nid++, m[0] + dx * 2.6, m[1] + dy * 2.6, m[2] + dz * 2.6, ex / l, dy / l, ez / l, 1.6, dmg, boom, chain]);
+  }
+  ev(S, 'tfire', i);
 }
-
 // rounded copy for the network
 export function pack(S) {
   const r = v => typeof v === 'number' ? Math.round(v * 100) / 100 : v;
