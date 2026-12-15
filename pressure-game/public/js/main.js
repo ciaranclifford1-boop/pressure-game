@@ -8,7 +8,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, SEAT, TERMINAL, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
-import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos } from './sim.js';
+import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE } from './sim.js';
+import { initCloud, onUser, signIn, signOut, loadCloud, saveCloud, CLOUD } from './cloud.js';
 import { NET, connect, publish, others, hostWorld, elect } from './net.js';
 import { initAudio, SFX, audioUpdate } from './audio.js';
 
@@ -302,17 +303,17 @@ function handleEvents() {
       case 'grab': SFX.grab(); toast(`Grabbed: ${TTYPE[TREASURES[a].type].name} — reel it in`, 'info'); break;
       case 'clack': SFX.clack(); if (a) toast('Nothing in the claw’s reach', 'bad'); break;
       case 'drop': SFX.clack(); toast('Treasure dropped!', 'bad'); break;
-      case 'disc': { SFX.disc(); const L = LANDMARKS[a]; banner('DISCOVERED  ·  +' + fmt$(L.bonus), L.name.toUpperCase()); discovered.add(a); break; }
+      case 'disc': { cloudDirty = 2; SFX.disc(); const L = LANDMARKS[a]; banner('DISCOVERED  ·  +' + fmt$(L.bonus), L.name.toUpperCase()); discovered.add(a); break; }
       case 'loot': { SFX.loot(); toast(`Stowed: ${TTYPE[TKEYS[a[0]]].name}  ·  ${fmt$(a[1])}`, 'good'); break; }
       case 'full': toast('Cargo hold full — sell at the outpost', 'bad'); break;
       case 'dock': SFX.dock(); banner('OUTPOST 7', 'DOCKED'); break;
       case 'undock': SFX.seat(); break;
-      case 'sell': SFX.cash(); toast(`Sold ${a[0]} item${a[0] > 1 ? 's' : ''}  +${fmt$(a[1])}`, 'good'); break;
-      case 'buy': SFX.buy(); toast(`${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
+      case 'sell': cloudDirty = 2; SFX.cash(); toast(`Sold ${a[0]} item${a[0] > 1 ? 's' : ''}  +${fmt$(a[1])}`, 'good'); break;
+      case 'buy': cloudDirty = 2; SFX.buy(); toast(`${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
       case 'nofunds': SFX.deny(); break;
       case 'lost': SFX.lost(); { const f = $('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 2600); } if (P.mode !== 'walk') P.want = null; P.x = .4; P.z = 1.6; break;
       case 'win': SFX.win(); $('winov').hidden = false; releaseLock(); break;
-      case 'obj': SFX.obj(); toast('Objective complete', 'good'); break;
+      case 'obj': cloudDirty = 2; SFX.obj(); toast('Objective complete', 'good'); break;
       case 'restock': toast('The currents have shifted — new treasure lies on the seabed', 'info'); break;
     }
   }
@@ -707,7 +708,7 @@ function frame(now) {
   syncRender(dt, tNow); updateCamera(dt, tNow); updateEnv(dt, tNow);
   sonarT -= dt; if (sonarT <= 0) { sonarT = 1 / 15; drawSonar(tNow); drawClawScreen(tNow); if (!$('mapov').hidden) drawMap(tNow); }
   holoT -= dt; if (holoT <= 0) { holoT = .5; updateHolo(); }
-  updateHUD(dt, tNow);
+  updateHUD(dt, tNow); cloudTick(dt);
   audioUpdate(dt, { throttle: S.sub[4] / 10, leaks: S.lk.length, alarm: playing && (S.lk.length > 0 || -RS.y > UPG.hull.vals[S.up[0]]), depth: -RS.y });
   composer.render();
 }
@@ -718,7 +719,7 @@ function rnd(a) { return a[(Math.random() * a.length) | 0]; }
 let saved = {}; try { saved = JSON.parse(localStorage.getItem('pressure-prefs') || '{}'); } catch (e) { }
 $('callsign').value = saved.n || rnd(['Marlow', 'Reef', 'Kestrel', 'Nemo', 'Coral', 'Drift', 'Fathom', 'Anchor']) + '-' + ((Math.random() * 90 + 10) | 0);
 $('crewcode').value = saved.c || 'main';
-$('reset').onclick = () => { if ($('reset').dataset.sure) { wipeSave(); S = newState(); $('reset').textContent = 'Progress reset'; } else { $('reset').dataset.sure = 1; $('reset').textContent = 'Tap again to confirm reset'; } };
+$('reset').onclick = () => { if ($('reset').dataset.sure) { wipeSave(); S = newState(); S = applySave(S, { v: 3, m: 0, up: [], ob: 0, st: {}, disc: [], gen: 0, got: [] }); if (CLOUD.user) saveCloud(saveData(S)).catch(() => { }); $('reset').textContent = 'Progress reset'; } else { $('reset').dataset.sure = 1; $('reset').textContent = 'Tap again to confirm reset'; } };
 $('dive').onclick = () => {
   initAudio(); SFX.dock();
   P.name = ($('callsign').value.trim() || 'Diver').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 12) || 'Diver';
@@ -730,6 +731,35 @@ $('dive').onclick = () => {
   if (!isTouch) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
   connect(code, () => { });
 };
+// ---------------- Google sign-in + cloud saves ----------------
+let cloudT = 30, cloudDirty = -1, prefsName = !!saved.n;
+function setNote() { $('saveNote').textContent = CLOUD.user ? 'Progress saves to your Google account.' : CLOUD.enabled ? 'Not signed in — progress only saves on this device.' : ''; }
+async function cloudSaveNow() { if (!CLOUD.user || !playing || !NET.host || S.own !== SAVE.owner) return; try { await saveCloud(saveData(S)); } catch (e) { console.warn('cloud save failed', e); } }
+if (CLOUD.enabled) {
+  $('acct').hidden = false; setNote();
+  $('gbtn').onclick = async () => { try { await signIn(); } catch (e) { $('saveNote').textContent = 'Sign-in failed — ' + (e && e.code ? e.code : 'try again'); } };
+  $('gout').onclick = () => signOut();
+  onUser(async u => {
+    if (playing) return;
+    $('gbtn').hidden = !!u; $('gout').hidden = !u; $('acctT').textContent = u ? 'Signed in as ' + (u.displayName || u.email || 'diver') : '';
+    SAVE.key = u ? 'pressure-save-v3-' + u.uid : 'pressure-save-v3'; SAVE.owner = u ? u.uid : 'local';
+    let best = readLocal();
+    if (u) { try { const c = await loadCloud(); if (c && (!best || (c.ts || 0) >= (best.ts || 0))) best = c; } catch (e) { console.warn('cloud load failed', e); } }
+    S = newState(); if (best) applySave(S, best); S.own = SAVE.owner;
+    if (u && !prefsName && u.displayName) $('callsign').value = u.displayName.split(' ')[0].slice(0, 12);
+    setNote();
+  });
+  $('dive').disabled = true; $('dive').style.opacity = .5; const enable = () => { $('dive').disabled = false; $('dive').style.opacity = ''; };
+  onUser(() => enable()); setTimeout(enable, 6000);
+  initCloud().then(ok => { if (!ok) { enable(); $('acct').hidden = true; setNote(); } });
+}
+addEventListener('visibilitychange', () => { if (document.hidden && playing) { saveState(S); cloudSaveNow(); } });
+addEventListener('pagehide', () => { if (playing) saveState(S); });
+function cloudTick(dt) {
+  if (!CLOUD.user || !playing) return;
+  cloudT -= dt; if (cloudDirty >= 0) cloudDirty -= dt;
+  if (cloudT <= 0 || (cloudDirty >= 0 && cloudDirty < 0.05)) { cloudT = 30; cloudDirty = -1; cloudSaveNow(); }
+}
 // boot
 try {
   buildMapBg();

@@ -2,14 +2,22 @@
 import { clamp, damp, angDiff, terrainH, DOCK, OUTPOST, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, HEART, genTreasures, LEAK_SLOTS, SEAT, SUBI, CLAW, LANDMARKS, collide, roomOf, objDone, OBJ } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v3';
+export const SAVE = { key: SAVE_KEY, owner: 'local' };
+export function saveData(S) { return { v: 3, ts: Date.now(), m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen || 0, got: S.got }; }
+export function readLocal() { try { const s = JSON.parse(localStorage.getItem(SAVE.key) || 'null'); return s && s.v === 3 ? s : null; } catch (e) { return null; } }
+export function applySave(S, s) {
+  if (!s || s.v !== 3) return S;
+  S.m = s.m || 0; S.up = (s.up || []).slice(); S.ob = s.ob || 0; S.st = Object.assign({ sal: 0, sold: 0, buys: 0, kills: 0, idols: 0, heart: 0, win: 0, earned: 0, maxD: 0, disc: 0 }, s.st || {});
+  S.got = (s.got || []).slice(); S.disc = (s.disc || []).slice(); S.gen = s.gen || 0;
+  while (S.up.length < 8) S.up.push(0); genTreasures(S.gen); return S;
+}
 export function newState() {
-  const S = { t: 0, sub: [DOCK.x, DOCK.y, DOCK.z, DOCK.yaw, 0, 0, 0], fl: 0, lk: [], cr: [], got: [], cg: [], cl: [...CLAW.rest, 0, -1], mv: {}, disc: [], gen: 0, sh: [], m: 0, up: [0, 0, 0, 0, 0, 0, 0, 0], ob: 0, pg: [0, 0, 0], wp: 0, dk: 1, pi: '', nv: '', cw: '', bt: [], ev: [], es: 0, ack: {}, st: { sal: 0, sold: 0, buys: 0, kills: 0, idols: 0, heart: 0, win: 0, earned: 0, maxD: 0, disc: 0 }, nid: 1 };
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (s && s.v === 3) { S.m = s.m; S.up = s.up; S.ob = s.ob; S.st = Object.assign(S.st, s.st); S.got = s.got || []; S.disc = s.disc || []; S.gen = s.gen || 0; } } catch (e) { }
-  while (S.up.length < 8) S.up.push(0); genTreasures(S.gen);
+  const S = { t: 0, sub: [DOCK.x, DOCK.y, DOCK.z, DOCK.yaw, 0, 0, 0], fl: 0, lk: [], cr: [], got: [], cg: [], cl: [...CLAW.rest, 0, -1], mv: {}, disc: [], gen: 0, sh: [], m: 0, up: [0, 0, 0, 0, 0, 0, 0, 0], ob: 0, pg: [0, 0, 0], wp: 0, dk: 1, pi: '', nv: '', cw: '', bt: [], ev: [], es: 0, ack: {}, st: { sal: 0, sold: 0, buys: 0, kills: 0, idols: 0, heart: 0, win: 0, earned: 0, maxD: 0, disc: 0 }, nid: 1, own: SAVE.owner };
+  applySave(S, readLocal()); genTreasures(S.gen);
   return S;
 }
-export function saveState(S) { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 3, m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen, got: S.got })); } catch (e) { } }
-export function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
+export function saveState(S) { if (S.own && S.own !== SAVE.owner) return; try { localStorage.setItem(SAVE.key, JSON.stringify(saveData(S))); } catch (e) { } }
+export function wipeSave() { try { localStorage.removeItem(SAVE.key); } catch (e) { } }
 
 const H = { ai: new Map(), bots: new Map(), spawnT: 6, crushT: 4, shotCd: 0, scrapeCd: 0, undockT: 0, pingCd: 0, botPing: 8, fullT: 0, saveT: 0 };
 export function hostReset() { H.ai.clear(); H.bots.clear(); }
