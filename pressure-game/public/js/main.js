@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
+import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, MEGA, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
@@ -80,7 +80,7 @@ let S = newState();
 let playing = false, T0 = 0, tNow = 0;
 const P = { x: .4, z: 1.6, yaw: 0, pitch: 0, want: null, view: 'inside', bob: 0, stepT: 0, patch: -1, buy: [0, 0], fire: 0, ping: 0, wp: 0, name: 'Diver', color: CREW_COLORS[0], since: Date.now(), walk: 0, seatLook: 0, seatPitch: 0, orbit: 0, wantT: 0, shop: false, cm: false, grab: 0, ci: [0, 0, 0], ta: [0, 0], tf: false, tfc: 0, breath: 1, ko: 0, hose: false, vac: 0, take: 0, sell: 0, bb: 0, rel: 0, shopMode: 'ship' };
 const RS = { x: S.sub[0], y: S.sub[1], z: S.sub[2], yaw: S.sub[3], fl: 0 }; // render-smoothed sub
-let seenSites = new Set(), discovered = new Set(), lastEv = 0, shake = 0, hurt = 0, flicker = 0, alarmT = 0, revealed = new Set(), pingAnim = -1, pingPos = [0, 0], blipT = -99, zoneShown = -1, chargeT = -99, lastBanner = 0;
+let seenMega = new Set(), seenSites = new Set(), discovered = new Set(), lastEv = 0, shake = 0, hurt = 0, flicker = 0, alarmT = 0, revealed = new Set(), pingAnim = -1, pingPos = [0, 0], blipT = -99, zoneShown = -1, chargeT = -99, lastBanner = 0;
 const cam = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), init: false };
 
 // ---------------- input ----------------
@@ -292,6 +292,7 @@ function drawMap(t) {
   if (tNow - blipT < 12) for (const cr of S.cr) if (cr[6] !== 4) dot(cr[2], cr[4], '#ff4b4b', 7);
   for (const o of OUTPOSTS) { dot(o.x, o.z, '#5fe3ff', 8); const [px, py] = mapXY(o.x, o.z); mg.fillStyle = '#5fe3ff'; mg.font = '700 14px Barlow'; mg.fillText(o.name, px + 12, py + 5); }
   for (const q of (S.dyn || [])) dot(q[2], q[3], '#ff3a3a', 8);
+  for (const id of seenMega) { const m = MEGA[id]; mg.fillStyle = 'rgba(207,233,243,.45)'; for (const p of m.parts) { if (p.glow) continue; const [px, py] = mapXY(p.x, p.z); const sc = (MAP.h - MAP.strip) / (MAP.z1 - MAP.z0); mg.save(); mg.translate(px, py); mg.rotate(-p.ry); mg.fillRect(-p.w * sc / 2, -p.d * sc / 2, Math.max(1.5, p.w * sc), Math.max(1.5, p.d * sc)); mg.restore(); } }
   for (const id of seenSites) { const q = SITES[id]; const [px, py] = mapXY(q.x, q.z); mg.strokeStyle = 'rgba(207,233,243,.7)'; mg.lineWidth = 1.5; mg.strokeRect(px - 3, py - 3, 6, 6); }
   mg.font = '700 15px Barlow, sans-serif';
   for (const L of LANDMARKS) { const known = S.disc && S.disc.includes(L.id); if (!known && !discovered.has(L.id)) continue; const [px, py] = mapXY(L.x, L.z); mg.strokeStyle = known ? '#ffffff' : 'rgba(255,255,255,.5)'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px, py - 8); mg.lineTo(px + 8, py); mg.lineTo(px, py + 8); mg.lineTo(px - 8, py); mg.closePath(); mg.stroke(); mg.fillStyle = known ? '#e8f6fb' : 'rgba(232,246,251,.6)'; mg.fillText(known ? L.name : '?', px + 11, py + 5); }
@@ -384,7 +385,7 @@ function handleEvents() {
       case 'hit': SFX.hit(); shake = 1.2; hurt = 1; flicker = .8; break;
       case 'crush': SFX.creak(); shake = Math.max(shake, .4); toast('Hull groaning — ascend!', 'bad'); break;
       case 'fix': SFX.fix(); break;
-      case 'ping': SFX.ping(); pingAnim = 0; pingPos = [S.pg[1], S.pg[2]]; blipT = tNow; for (const t of TREASURES) if (Math.hypot(t.x - S.pg[1], t.z - S.pg[2]) < 550) revealed.add(t.id); for (const q of SITES) if (Math.hypot(q.x - S.pg[1], q.z - S.pg[2]) < 650) seenSites.add(q.id); for (const L of LANDMARKS) if (Math.hypot(L.x - S.pg[1], L.z - S.pg[2]) < 600) discovered.add(L.id); break;
+      case 'ping': SFX.ping(); pingAnim = 0; pingPos = [S.pg[1], S.pg[2]]; blipT = tNow; for (const t of TREASURES) if (Math.hypot(t.x - S.pg[1], t.z - S.pg[2]) < 550) revealed.add(t.id); for (const q of SITES) if (Math.hypot(q.x - S.pg[1], q.z - S.pg[2]) < 650) seenSites.add(q.id); for (const m of MEGA) if (Math.hypot(m.x - S.pg[1], m.z - S.pg[2]) < 650 + m.rad) seenMega.add(m.id); for (const L of LANDMARKS) if (Math.hypot(L.x - S.pg[1], L.z - S.pg[2]) < 600) discovered.add(L.id); break;
       case 'roar': SFX.roar(CTYPES[a] === 'levi'); chargeT = tNow; break;
       case 'fire': SFX.fire(); break;
       case 'zap': SFX.zap(); spark(a[0], a[1], a[2]); break;
@@ -1087,7 +1088,7 @@ function cloudTick(dt) {
     await step('Raising the seabed…', 40);
     const sp = new THREE.Vector3(RS.x, RS.y, RS.z); camera.position.set(RS.x + 30, RS.y + 6, RS.z + 30); camera.lookAt(RS.x, RS.y, RS.z);
     W.updateChunks(sp, 99); for (let i = 0; i < 30; i++) W.updateChunks(sp, 99);
-    await step('Placing wrecks and reefs…', 60); for (let i = 0; i < 12; i++) { W.updateSites(sp); W.updateHazards(sp, 0, 0); }
+    await step('Placing wrecks and reefs…', 60); for (let i = 0; i < 12; i++) { W.updateSites(sp); W.updateHazards(sp, 0, 0); W.updateMega(sp); }
     await step('Warming up shaders…', 75);
     const extras = []; for (const k of CTYPES) extras.push(makeCreature(k)); for (const k of TKEYS) extras.push(makeTreasure({ type: k, rot: 0, x: 0, y: 0, z: 0 }));
     await W.warmup(renderer, camera, extras);
@@ -1099,4 +1100,4 @@ function cloudTick(dt) {
 })();
 // debug handle (used for automated checks)
 window.__pressure = { get S() { return S; }, set S(v) { S = v; }, P, RS, NET, revealed, get playing() { return playing; }, SUB, camera };
-window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.HAZ = HAZARDS; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;
+window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.HAZ = HAZARDS; window.__pressure.MEGA = MEGA; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;

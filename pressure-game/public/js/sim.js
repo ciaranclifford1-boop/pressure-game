@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift, HAZARDS, HAZ_R } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift, HAZARDS, HAZ_R, megaPush } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
@@ -129,6 +129,9 @@ export function hostStep(S, dt, crew) {
     if (g + 2.3 - y > 3) { if (Math.abs(spd) > 6 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } x = px; z = pz; spd *= -.25; g = gAt(x, z); }
     const fl = g + 2.3;
     if (y < fl) { const pen = fl - y; y = fl; if ((pen > .35 && Math.abs(spd) > 5.5 || vy < -4.5) && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; spd *= .5; } if (vy < 0) vy = 0; }
+    // the great ruins are solid: slide along their walls, scrape if you ram them
+    { let worst = 0; for (const off of [-8, 0, 7.5]) { const p = { x: x + fx * off, y: y + 1.5, z: z + fz * off }; const h = megaPush(p, 3.4); if (h) { x += p.x - (x + fx * off); z += p.z - (z + fz * off); y += p.y - (y + 1.5); worst = Math.max(worst, h); } }
+      if (worst > .05) { if (worst > .4 && Math.abs(spd) > 6 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } spd *= .85; } }
     y = Math.min(y, -6.5); x = clamp(x, WORLD.x0 + 150, WORLD.x1 - 150);
     // floating hazards
     if (!S.hz) S.hz = []; H.hzT = (H.hzT || 0) - dt; H.stingT = (H.stingT || 0) - dt;

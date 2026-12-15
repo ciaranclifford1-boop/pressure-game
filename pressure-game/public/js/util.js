@@ -66,6 +66,7 @@ export const OUTPOSTS = [0, 3, 6, 9, 12].map((lv, k) => {
 });
 export const OUTPOST = { x: OUTPOSTS[0].x, z: OUTPOSTS[0].z };
 export const DOCK = OUTPOSTS[0].dock;
+export const MEGA = []; // colossal sail-through ruins, filled in below
 export function terrainH(x, z) {
   const bd = baseDepth(x, z); let h = -bd; const dep = bd;
   if (x > 0 && x < XL) {
@@ -87,6 +88,7 @@ export function terrainH(x, z) {
   h += (1 - Math.abs(noise(x * .025, z * .025))) * amp * .3 - amp * .15;
   h += Math.sin(h * .06) * Math.min(6, dep * .003);
   const az = Math.abs(z); if (az > ZH - 350) h += Math.pow(az - ZH + 350, 1.35) * .5;
+  for (const m of MEGA) { if (Math.abs(x - m.x) > m.rad * 1.3 || Math.abs(z - m.z) > m.rad * 1.3) continue; const d = Math.hypot(x - m.x, z - m.z); if (d < m.rad * 1.3) h = lerp(m.base + fbm(x * .02, z * .02, 2) * 3, h, smooth(m.rad * .9, m.rad * 1.3, d)); }
   for (const o of OUTPOSTS) { if (!o.k) continue; const od = Math.hypot(x - o.x, z - (o.z + 24)); if (od < 95) h = lerp(o.dock.y - 16 + fbm(x * .05, z * .05, 2) * 2, h, smooth(55, 95, od)); }
   return Math.min(h, -4);
 }
@@ -213,6 +215,77 @@ export const LANDMARKS = LM.map(([name, lv, kind, a], i) => {
   return { name, kind, lv, id: i, x, z, y: terrainH(x, z), bonus: Math.round(20 * Math.pow(i + 1, 2.3)) * 10 };
 });
 
+// ---------- megastructures: colossal ruins big enough to sail between (shared by renderer and physics) ----------
+// each part is a box: { x, z (world centre), w, d (footprint), ry, y0, y1, glow }
+const MEGA_KINDS = [['ring', 'arches'], ['ring', 'arches'], ['arches', 'colonnade'], ['aqueduct', 'colonnade'], ['aqueduct', 'colonnade'], ['colonnade', 'city'],
+  ['city', 'colonnade'], ['city', 'aqueduct'], ['city', 'colonnade'], ['ribcage', 'city'], ['ribcage', 'aqueduct'], ['city', 'obelisks'], ['ribcage', 'obelisks'], ['obelisks', 'ribcage'], ['obelisks', 'ribcage']];
+{
+  const r = rng(9001);
+  LEVELS.forEach((L, lv) => {
+    for (let n = 0; n < 3; n++) {
+      let cx, cz, k = 0, ok;
+      do { cx = L.x0 + L.cw + 350 + r() * (L.x1 - L.x0 - L.cw - 700); cz = (r() * 2 - 1) * (ZH - 900); ok = !OUTPOSTS.some(o => Math.hypot(cx - o.x, cz - o.z) < 700) && !LANDMARKS.some(l => Math.hypot(cx - l.x, cz - l.z) < 450) && !MEGA.some(m => Math.hypot(cx - m.x, cz - m.z) < 900); k++; } while (!ok && k < 50);
+      if (!ok) continue;
+      const kinds = MEGA_KINDS[lv], kind = kinds[(r() * kinds.length) | 0], rot = r() * Math.PI, s = 1 + lv * .07;
+      const c = Math.cos(rot), sn = Math.sin(rot); const parts = [];
+      // footprint ground level: the structure stands on the lowest nearby ground so tops line up
+      let base = 0; for (let i = 0; i < 9; i++) base = Math.min(base, terrainH(cx + (i % 3 - 1) * 120, cz + ((i / 3 | 0) - 1) * 120));
+      const H = Math.min(-base - 30, (60 + lv * 10) * s); const top = base + H;
+      const P = (lx, lz, w, d, ry, y1, glow = 0, y0 = null) => { const x = cx + lx * c + lz * sn, z = cz - lx * sn + lz * c; const b0 = y0 === null ? base - 6 : y0; if ((y1 === null ? top : y1) < b0 + 2) return; parts.push({ x, z, w, d, ry: rot + ry, y0: b0, y1: Math.min(y1 === null ? top : y1, -22), glow }); };
+      if (kind === 'colonnade') {
+        const N = 12, sp = 34 * s, gap = 34 * s, pw = 10 * s;
+        for (let i = 0; i < N; i++) for (const side of [-1, 1]) { const broken = r() < .2; P((i - N / 2) * sp, side * (gap / 2 + pw / 2), pw, pw, 0, broken ? base + H * (.3 + r() * .4) : null); }
+        for (let i = 0; i < N; i++) if (r() < .7) P((i - N / 2) * sp, 0, 8 * s, gap + pw * 2, 0, top + 7 * s, 0, top - 1);
+        for (let i = 0; i < 3; i++) P((r() - .5) * N * sp, (r() - .5) * gap * .6, 30 * s, 9 * s, (r() - .5) * .6, base + 9 * s);
+        for (let i = 0; i < N; i += 2) P((i - N / 2) * sp, 0, 1.2, gap - 2, 0, top - 2, 1, top - 3);
+      } else if (kind === 'aqueduct' || kind === 'arches') {
+        const N = kind === 'arches' ? 7 : 15, sp = (kind === 'arches' ? 60 : 46) * s, pw = 12 * s, deck = 9 * s;
+        for (let i = 0; i <= N; i++) P((i - N / 2) * sp, 0, pw, pw * 1.4, 0, null);
+        for (let i = 0; i < N; i++) if (r() < .8) P((i - N / 2 + .5) * sp, 0, sp - pw + 2, pw * 1.3, 0, top + deck, 0, top);
+        for (let i = 0; i < N; i += 3) P((i - N / 2 + .5) * sp, pw * .7, sp * .6, .8, 0, top + deck - 2, 1, top + deck - 3);
+      } else if (kind === 'city') {
+        const G = 5, sp = 78 * s, bw = 46 * s;
+        for (let i = 0; i < G; i++) for (let j = 0; j < G; j++) {
+          if (r() < .12) continue; const h = r() < .25 ? H * (.15 + r() * .25) : H * (.5 + r() * .9); const w = bw * (.7 + r() * .3), d = bw * (.7 + r() * .3);
+          const lx = (i - (G - 1) / 2) * sp, lz = (j - (G - 1) / 2) * sp; P(lx, lz, w, d, (r() - .5) * .1, base + h);
+          if (h > H * .5) for (let k2 = 0; k2 < 3; k2++) P(lx, lz + d / 2 + .3, w * .8, .8, 0, base + h * (.3 + k2 * .22), 1, base + h * (.3 + k2 * .22) - 1.5);
+        }
+      } else if (kind === 'ring') {
+        const N = 16, R = 95 * s;
+        for (let i = 0; i < N; i++) { if (r() < .15) continue; const a = i / N * Math.PI * 2; const h = base + H * (.6 + r() * .4); P(Math.cos(a) * R, Math.sin(a) * R, 26 * s, 9 * s, -a + Math.PI / 2, h); if (i % 2 === 0 && r() < .7) { const a2 = a + Math.PI / N; P(Math.cos(a2) * R, Math.sin(a2) * R, 40 * s, 9 * s, -a2 + Math.PI / 2, h + 7 * s, 0, h); } }
+        P(0, 0, 30 * s, 30 * s, .3, base + 12 * s); P(0, 0, 4, 4, 0, base + 30 * s, 1, base + 12 * s);
+      } else if (kind === 'ribcage') {
+        const N = 13, len = 26 * s, span = 70 * s, ht = Math.min(H, 95 * s);
+        P(0, 0, N * len + 40 * s, 12 * s, 0, base + ht + 6 * s, 0, base + ht - 4 * s);
+        for (let i = 0; i < N; i++) { const lx = (i - N / 2) * len, sh = 1 - Math.abs(i - N * .4) / N; for (const side of [-1, 1]) { const w = span * (.6 + sh * .5) / 2; for (let k2 = 0; k2 < 5; k2++) { const t0 = k2 / 5, t1 = (k2 + 1) / 5; const a0 = t0 * Math.PI / 2, a1 = t1 * Math.PI / 2; const z0 = Math.sin(a0) * w, z1 = Math.sin(a1) * w, y0 = Math.cos(a0) * ht, y1 = Math.cos(a1) * ht; P(lx, side * (z0 + z1) / 2, 5 * s, Math.abs(z1 - z0) + 5, 0, base + Math.max(y0, y1) + 2, 0, base + Math.min(y0, y1) - 2); } } }
+      } else if (kind === 'obelisks') {
+        for (let i = 0; i < 22; i++) { const a = r() * 6.28, rr = 30 + r() * 220 * s, h = base + Math.min(H * 1.4, (90 + r() * 160) * s); const lx = Math.cos(a) * rr, lz = Math.sin(a) * rr; P(lx, lz, 12 * s, 12 * s, r() * 3, h); P(lx, lz, 13 * s, .6, 0, h - 4, 1, base + 10); }
+      }
+      let rad = 0; for (const p of parts) rad = Math.max(rad, Math.hypot(p.x - cx, p.z - cz) + Math.max(p.w, p.d));
+      MEGA.push({ id: MEGA.length, kind, lv, x: cx, z: cz, rot, base, top, rad, parts });
+    }
+  });
+}
+// push a sphere out of any megastructure part; returns the push vector length (0 if no contact)
+export function megaPush(p, rr) {
+  let hit = 0;
+  for (const m of MEGA) {
+    if (Math.abs(p.x - m.x) > m.rad + rr || Math.abs(p.z - m.z) > m.rad + rr) continue;
+    for (const q of m.parts) {
+      if (p.y < q.y0 - rr || p.y > q.y1 + rr) continue;
+      const dx = p.x - q.x, dz = p.z - q.z, c = Math.cos(q.ry), s = Math.sin(q.ry);
+      const lx = dx * c - dz * s, lz = dx * s + dz * c; const hx = q.w / 2 + rr, hz = q.d / 2 + rr;
+      if (Math.abs(lx) > hx || Math.abs(lz) > hz) continue;
+      const px = hx - Math.abs(lx), pz = hz - Math.abs(lz), pyTop = q.y1 + rr - p.y, pyBot = p.y - (q.y0 - rr);
+      const mn = Math.min(px, pz, pyTop, pyBot);
+      if (mn === pyTop) { p.y += pyTop; hit = Math.max(hit, pyTop); }
+      else if (mn === pyBot) { p.y -= pyBot; hit = Math.max(hit, pyBot); }
+      else { let nlx = lx, nlz = lz; if (mn === px) nlx = Math.sign(lx || 1) * hx; else nlz = Math.sign(lz || 1) * hz; p.x = q.x + nlx * c + nlz * s; p.z = q.z - nlx * s + nlz * c; hit = Math.max(hit, mn); }
+    }
+  }
+  return hit;
+}
+
 const SITE_KINDS = [['boat', 'arch', 'anchor'], ['boat', 'plane', 'containers', 'anchor'], ['boat', 'containers', 'trawler'], ['trawler', 'containers', 'boat'],
   ['galleon', 'trawler', 'freighter'], ['ironclad', 'freighter', 'galleon', 'trawler'], ['colosseum', 'columns', 'statue'], ['colosseum', 'ziggurat', 'columns', 'statue'],
   ['temple', 'colosseum', 'statue', 'ziggurat'], ['whale', 'columns', 'colosseum', 'statue'], ['vents', 'whale', 'statue', 'ziggurat'], ['crystals', 'cathedral', 'statue'],
@@ -224,7 +297,7 @@ export const SITES = [];
     if (lv === 14) return; const n = 24 - Math.floor(lv / 2), kinds = SITE_KINDS[lv];
     for (let i = 0; i < n; i++) {
       let x, z, k = 0, ok;
-      do { x = L.x0 + L.cw + 80 + r() * (L.x1 - L.x0 - L.cw - 160); z = (r() * 2 - 1) * (ZH - 450); ok = !OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 220) && !SITES.some(q => Math.hypot(x - q.x, z - q.z) < 380); k++; } while (!ok && k < 40);
+      do { x = L.x0 + L.cw + 80 + r() * (L.x1 - L.x0 - L.cw - 160); z = (r() * 2 - 1) * (ZH - 450); ok = !OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 220) && !MEGA.some(m => Math.hypot(x - m.x, z - m.z) < m.rad * 1.3 + 40) && !SITES.some(q => Math.hypot(x - q.x, z - q.z) < 380); k++; } while (!ok && k < 40);
       if (!ok) continue;
       SITES.push({ id: SITES.length, kind: kinds[(r() * kinds.length) | 0], lv, x, z, y: terrainH(x, z), rot: r() * 6.283, s: 1 + lv * .09 + r() * .2, seed: (r() * 1e6) | 0 });
     }
@@ -240,7 +313,7 @@ export const HAZARDS = [];
     const counts = { mine: 26 + lv * 3, jelly: 7 + (lv >> 1), debris: 10 };
     for (const kind of ['mine', 'jelly', 'debris']) for (let i = 0; i < counts[kind]; i++) {
       const x = L.x0 + L.cw + 60 + r() * (L.x1 - L.x0 - L.cw - 120), z = (r() * 2 - 1) * (ZH - 400);
-      if (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 300)) continue;
+      if (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 300) || MEGA.some(m => Math.hypot(x - m.x, z - m.z) < m.rad + 40)) continue;
       const g = terrainH(x, z); const top = Math.max(g + 12, -(L.prev * .55) - 8);
       const y = kind === 'mine' ? Math.min(-12, g + 10 + r() * Math.max(5, (top - g - 10))) : Math.min(-15, g + 25 + r() * Math.max(10, (top - g - 25)));
       HAZARDS.push({ id: HAZARDS.length, kind, lv, x, y, z, g, s: kind === 'debris' ? 1 + r() * 1.5 : 1, seed: (r() * 1e6) | 0 });
@@ -261,6 +334,8 @@ export function genTreasures(gen = 0) {
       add(pick(ZT[lv]), x, z, lv);
     }
   });
+  // treasure tucked in among the great ruins
+  for (const m of MEGA) { for (let j = 0; j < 3; j++) { const a = r() * 6.28, d = 20 + r() * m.rad * .5; let x = m.x + Math.cos(a) * d, z = m.z + Math.sin(a) * d; const pp = { x, y: terrainH(x, z) + 2, z }; megaPush(pp, 2); add(pick(ZT[m.lv]), pp.x, pp.z, m.lv); } }
   // wrecks and ruins hide treasure
   for (const q of SITES) { if (r() > .6) continue; const n = 1 + (r() < .3 ? 1 : 0); for (let j = 0; j < n; j++) { const a = r() * 6.28, d = (8 + r() * 20) * q.s; add(pick(ZT[q.lv]), q.x + Math.cos(a) * d, q.z + Math.sin(a) * d, q.lv); } }
   for (const l of LANDMARKS) { if (l.kind === 'heartsite') continue; const a = r() * 6.28, d = 12 + r() * 16; add(pick(ZT[l.lv]), l.x + Math.cos(a) * d, l.z + Math.sin(a) * d, l.lv); }

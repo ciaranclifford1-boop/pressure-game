@@ -1,7 +1,7 @@
 // The ocean: streamed terrain chunks, biome dressing, landmarks, light and life
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, OUTPOSTS, LANDMARKS, SITES, ZONES, zoneOf, LEVELS, HAZARDS, HAZ_R } from './util.js';
+import { terrainH, rng, fbm, noise, smooth, clamp, lerp, WORLD, OUTPOST, DOCK, OUTPOSTS, LANDMARKS, SITES, ZONES, zoneOf, LEVELS, HAZARDS, HAZ_R, MEGA } from './util.js';
 import { T, M } from './assets.js';
 
 export const U = { sub: { value: new THREE.Vector3() }, subI: { value: 0 }, time: { value: 0 }, caus: { value: 1 }, cam: { value: new THREE.Vector3() }, fogC: { value: new THREE.Color() }, fogD: { value: .01 }, ray: { value: 1 }, surf: { value: 1 }, deep: { value: 0 } };
@@ -98,8 +98,9 @@ export function buildWorld(scene) {
   MT.reef = std({ roughness: .7, emissive: 0x0c0c0c });
   MT.sponge = std({ roughness: .9, side: THREE.DoubleSide });
   MT.glass = std({ color: 0xe8f4ff, roughness: .2, transparent: true, opacity: .55, emissive: 0x4a90b0, emissiveIntensity: .8, side: THREE.DoubleSide, depthWrite: false });
+  MT.megaS = std({ map: T.stone, color: 0xc8bfae, roughness: .95, emissive: 0x0d0f12 }); MT.megaD = std({ map: T.stone, color: 0x4a4858, roughness: .6, metalness: .3, emissive: 0x0b0d16 }); MT.megaB = std({ color: 0xd8d0bc, roughness: .75, emissive: 0x15130f }); MT.megaO = std({ color: 0x08080d, roughness: .15, metalness: .9 });
   MT.mine = std({ color: 0x2a2e30, roughness: .5, metalness: .8 }); MT.chain = std({ color: 0x3a3632, roughness: .8, metalness: .6 });
-  for (const k of ['rock', 'coral', 'fan', 'wood', 'rust', 'bone', 'worm', 'vent', 'reef', 'sponge', 'mine', 'chain']) MT[k].onBeforeCompile = withGlow(null);
+  for (const k of ['rock', 'coral', 'fan', 'wood', 'rust', 'bone', 'worm', 'vent', 'reef', 'sponge', 'mine', 'chain', 'megaS', 'megaD', 'megaB', 'megaO']) MT[k].onBeforeCompile = withGlow(null);
   M.stone.onBeforeCompile = withGlow(null);
   const corPal = [0xff6f91, 0xff9a3c, 0xc86bfa, 0x2ec4b6, 0xf2d24b, 0xe84a5f, 0x7bdff2].map(h => new THREE.Color(h));
   const glowPal = [new THREE.Color(.3, 3, 2.4), new THREE.Color(2.6, .6, 3.2), new THREE.Color(.5, 1.6, 3.6), new THREE.Color(3.4, 1.4, .4)];
@@ -528,6 +529,28 @@ export function buildWorld(scene) {
       else if (g && g.userData.spin) g.userData.spin.rotation.z += .004;
     }
   };
+  // ---------- megastructures: colossal ruins you can sail between ----------
+  W.mega = new Map();
+  function buildMega(m) {
+    const g = new THREE.Group(); g.position.set(m.x, m.base, m.z); const solid = [], glow = [];
+    const mat = m.kind === 'ribcage' ? MT.megaB : m.kind === 'obelisks' ? MT.megaO : m.lv >= 9 ? MT.megaD : MT.megaS;
+    // deep ruins get glowing glyph bands so their silhouettes read in the dark
+    if (m.lv >= 5) for (const p of m.parts) { const rib = m.kind === 'ribcage'; if (p.glow || p.y1 - p.y0 < (rib ? 4 : 20) || (p.y0 > m.base && !rib)) continue; for (let k = 1; k <= (rib ? 1 : 3); k++) { const yy = p.y0 + (p.y1 - p.y0) * k / ((m.kind === 'ribcage') ? 2 : 4); const b = new THREE.BoxGeometry(p.w + .3, .7, p.d + .3); b.rotateY(p.ry); b.translate(p.x - m.x, yy - m.base, p.z - m.z); glow.push(b); } }
+    for (const p of m.parts) { const h = p.y1 - p.y0; if (h < .5) continue; const b = new THREE.BoxGeometry(p.w, h, p.d, 1, Math.max(1, Math.round(h / 20)), 1); const uv = b.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(p.w, p.d) / 12, uv.getY(i) * h / 12); b.rotateY(p.ry); b.translate(p.x - m.x, (p.y0 + p.y1) / 2 - m.base, p.z - m.z); (p.glow ? glow : solid).push(b); }
+    // decorative arches under aqueduct decks and between colonnade pillars (purely visual)
+    if (m.kind === 'aqueduct' || m.kind === 'arches') { const decks = m.parts.filter(p => p.y0 > m.base); for (const p of decks) { if (p.glow) continue; const R2 = p.w / 2 + 4; const a = new THREE.TorusGeometry(R2, 2.2, 6, 14, Math.PI); a.scale(1, .9, 3.2); a.rotateY(p.ry); a.translate(p.x - m.x, p.y0 - m.base - R2 * .9 + 1, p.z - m.z); solid.push(a.toNonIndexed()); } }
+    const fix = list => list.map(gg => gg.index ? gg.toNonIndexed() : gg);
+    if (solid.length) g.add(new THREE.Mesh(mergeGeometries(fix(solid)), mat));
+    if (glow.length) g.add(new THREE.Mesh(mergeGeometries(fix(glow)), MT.rune));
+    for (const l of [...solid, ...glow]) l.dispose();
+    scene.add(g); return g;
+  }
+  W.updateMega = cam => {
+    let built = 0;
+    for (const m of MEGA) { const d = Math.hypot(m.x - cam.x, m.z - cam.z) - m.rad; let g = W.mega.get(m.id);
+      if (!g && d < 900 && !built) { W.mega.set(m.id, buildMega(m)); built++; }
+      else if (g && d > 1300) { scene.remove(g); g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); W.mega.delete(m.id); } }
+  };
   // ---------- floating hazards ----------
   const mineG = mergeGeometries([nonIdx(new THREE.IcosahedronGeometry(HAZ_R.mine * .42, 2)), ...[...Array(14)].map((_, i) => { const c = nonIdx(new THREE.CylinderGeometry(.12, .22, 1.1, 6)); c.translate(0, HAZ_R.mine * .42 + .4, 0); c.rotateX((i * 2.39) % 3.1); c.rotateY(i * 1.9); return c; })]);
   const bandG = new THREE.TorusGeometry(HAZ_R.mine * .43, .12, 6, 24);
@@ -610,7 +633,7 @@ export function buildWorld(scene) {
     W.outpost.visible = Math.hypot(OUTPOST.x - cam.position.x, OUTPOST.z - cam.position.z) < 700;
     for (const h of W.habitats) h.visible = h.position.distanceTo(cam.position) < 650;
     W.beacon.visible = Math.sin(t * 4) > 0;
-    W.updateSites(cam.position); W.updateHazards(cam.position, t, dt);
+    W.updateSites(cam.position); W.updateHazards(cam.position, t, dt); W.updateMega(cam.position);
   };
   return W;
 }
