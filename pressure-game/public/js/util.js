@@ -229,6 +229,22 @@ export const SITES = [];
   });
   const pr = rng(31); const LL = LEVELS[14]; for (let i = 0; i < 8; i++) { const x = LL.x0 + LL.cw + 200 + pr() * (LL.x1 - LL.x0 - LL.cw - 500), z = (pr() * 2 - 1) * (ZH - 600); SITES.push({ id: SITES.length, kind: pr() < .5 ? 'obelisks' : 'ringgate', lv: 14, x, z, y: terrainH(x, z), rot: pr() * 6.28, s: 2.2, seed: i }); }
 }
+// ---------- drifting hazards: tethered sea mines, stinging jelly blooms, floating wreck debris ----------
+export const HAZ_R = { mine: 5.5, jelly: 14, debris: 7 };
+export const HAZARDS = [];
+{
+  const r = rng(5150);
+  LEVELS.forEach((L, lv) => {
+    const counts = { mine: 26 + lv * 3, jelly: 7 + (lv >> 1), debris: 10 };
+    for (const kind of ['mine', 'jelly', 'debris']) for (let i = 0; i < counts[kind]; i++) {
+      const x = L.x0 + L.cw + 60 + r() * (L.x1 - L.x0 - L.cw - 120), z = (r() * 2 - 1) * (ZH - 400);
+      if (OUTPOSTS.some(o => Math.hypot(x - o.x, z - o.z) < 300)) continue;
+      const g = terrainH(x, z); const top = Math.max(g + 12, -(L.prev * .55) - 8);
+      const y = kind === 'mine' ? Math.min(-12, g + 10 + r() * Math.max(5, (top - g - 10))) : Math.min(-15, g + 25 + r() * Math.max(10, (top - g - 25)));
+      HAZARDS.push({ id: HAZARDS.length, kind, lv, x, y, z, g, s: kind === 'debris' ? 1 + r() * 1.5 : 1, seed: (r() * 1e6) | 0 });
+    }
+  });
+}
 export const TREASURES = [];
 export let HEART = 0;
 export function genTreasures(gen = 0) {

@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
+import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, OUTPOSTS, STATION, TURRETS, SEATS, SEAT_NAME, BOSSES, bloodCost, levelOf, LEVELS, SHOP_ORDER, turretBaseYaw, TURRET_YAW, TURRET_PITCH, SITES, ZH, cliffShift, HAZARDS, SEAT, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
@@ -198,6 +198,7 @@ function drawSonar(t) {
   const dot = (x, z, col, s = 5) => { const [px, py, d] = toS(x, z); if (d > range) return; g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 8; g.beginPath(); g.arc(px, py, s, 0, 7); g.fill(); g.shadowBlur = 0; };
   for (const id of revealed) { if (S.got.includes(id)) continue; const tr = TREASURES[id]; dot(tr.x, tr.z, '#ffc21a', 4); }
   for (const cr of S.cr) if (cr[6] !== 4) dot(cr[2], cr[4], '#ff4b4b', CTYPES[cr[1]] === 'levi' ? 9 : 5);
+  for (const h of HAZARDS) { if (h.kind === 'debris' || Math.abs(h.x - sx) > range || Math.abs(h.z - sz) > range || (S.hz && S.hz.includes(h.id))) continue; dot(h.x, h.z, h.kind === 'mine' ? '#ff9a3c' : '#c77dff', h.kind === 'mine' ? 3 : 6); }
   for (const o of OUTPOSTS) dot(o.x, o.z, '#5fe3ff', 6); for (const q of (S.dyn || [])) dot(q[2], q[3], '#ff3a3a', 6); if (S.wp) dot(S.wp[0], S.wp[1], '#ffffff', 5);
   g.fillStyle = '#4dff8f'; g.beginPath(); g.moveTo(c, c - 8); g.lineTo(c + 6, c + 6); g.lineTo(c - 6, c + 6); g.fill();
   if (pingAnim >= 0) { g.strokeStyle = `rgba(77,255,143,${1 - pingAnim})`; g.lineWidth = 3; g.beginPath(); g.arc(c, c, pingAnim * R * 1.4, 0, 7); g.stroke(); }
@@ -410,6 +411,8 @@ function handleEvents() {
       case 'buy': cloudDirty = 2; SFX.buy(); toast(a === 0 ? `Hull rated to ${fmtD(UPG.hull.vals[S.up[0]])} — level ${S.up[0] + 1} open` : `${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
       case 'nofunds': SFX.deny(); if (a !== undefined) toast('Not enough money', 'bad'); break;
       case 'implode': startImplosion(); break;
+      case 'mine': { SFX.hit(); SFX.kill(); spark(a[0], a[1], a[2], 0xffb070, 60); bubbles.emit(a[0], a[1], a[2], 80); const dd = Math.hypot(a[0] - RS.x, a[1] - RS.y, a[2] - RS.z); shake = Math.max(shake, clamp(2.4 - dd / 30, .2, 2.4)); if (a[3]) { hurt = 1; flicker = 1; toast('Hit a sea mine!', 'bad'); } break; }
+      case 'sting': flicker = 1.2; SFX.zap(); if (tNow - (window.__stingT || -99) > 8) { window.__stingT = tNow; toast('Jellyfish bloom — the stings are shorting the hull!', 'bad'); } break;
       case 'gate': SFX.creak(); shake = Math.max(shake, .5); toast(`The hull can’t take ${LEVELS[a].name} (${fmtD(LEVELS[a].d)}) — beat the boss and upgrade the hull to go on`, 'bad'); break;
       case 'lost': if (CINE.on) endImplosion(); else { SFX.lost(); $('fadeT').textContent = 'THE SEA TOOK HER'; $('fadeS').textContent = 'The sub flooded. Cargo lost — the crew was pulled back to the outpost.'; } { const f = $('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 2600); } if (P.mode !== 'walk') P.want = null; P.x = .4; P.z = 1.6; P.take = 0; break;
       case 'win': SFX.win(); $('winov').hidden = false; releaseLock(); break;
@@ -537,7 +540,7 @@ const carryMe = new THREE.Group(); carryMe.position.set(0, -.42, -.75); camera.a
 const carryOthers = new Map();
 function carriedType(pid) { const uid = S.ca && S.ca[pid]; if (!uid) return null; const it = S.cg.find(q => q[2] === uid); return it ? TKEYS[it[0]] : null; }
 const dynModels = new Map();
-let stationKey = '';
+let stationKey = '', lastHz = null;
 function drawStationSign(k) {
   const c = SUB.stationSign, g = c.getContext('2d'); g.fillStyle = '#0c1418'; g.fillRect(0, 0, 512, 96); g.strokeStyle = '#ffc21a'; g.lineWidth = 4; g.strokeRect(4, 4, 504, 88);
   g.fillStyle = '#ffc21a'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.fillText(OUTPOSTS[k].name.toUpperCase(), 256, 62); g.textAlign = 'start'; SUB.stationSignTex.needsUpdate = true;
@@ -631,6 +634,7 @@ function syncRender(dt, t) {
   SUB.water.visible = RS.fl > .003; SUB.water.position.y = RS.fl * 2.7; SUB.water.material.uniforms.uT.value = t; SUB.water.material.uniforms.uA.value = 1;
   // cargo
   updateHold();
+  if (S.hz !== lastHz) { lastHz = S.hz; W.hzDead = new Set(S.hz || []); }
   // outpost interior when docked
   { const dk = !!S.dk; SUB.station.visible = dk; for (const t of SUB.tailParts) t.visible = !dk; SUB.stationLight.intensity = dk ? 16 : 0;
     SUB.rearDoor.position.x = damp(SUB.rearDoor.position.x, dk ? -1.4 : 0, 3, dt);
@@ -1072,12 +1076,24 @@ function cloudTick(dt) {
   if (cloudT <= 0 || (cloudDirty >= 0 && cloudDirty < 0.05)) { cloudT = 30; cloudDirty = -1; cloudSaveNow(); }
 }
 // boot
-try {
-  buildMapBg();
-  clearInterval(window.__bootT); $('bootfill').style.width = '100%';
-  requestAnimationFrame(frame);
-  setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 800); $('title').hidden = false; }, 250);
-} catch (e) { bootMsg('Could not start: ' + e.message); throw e; }
+// load everything up front (map, seabed around the outpost, every shader) so play never stalls
+(async () => {
+  try {
+    const step = async (msg, pct) => { bootMsg(msg); clearInterval(window.__bootT); $('bootfill').style.width = pct + '%'; await new Promise(r => setTimeout(r, 30)); };
+    await step('Charting the ocean…', 20); buildMapBg();
+    await step('Raising the seabed…', 40);
+    const sp = new THREE.Vector3(RS.x, RS.y, RS.z); camera.position.set(RS.x + 30, RS.y + 6, RS.z + 30); camera.lookAt(RS.x, RS.y, RS.z);
+    W.updateChunks(sp, 99); for (let i = 0; i < 30; i++) W.updateChunks(sp, 99);
+    await step('Placing wrecks and reefs…', 60); for (let i = 0; i < 12; i++) { W.updateSites(sp); W.updateHazards(sp, 0, 0); }
+    await step('Warming up shaders…', 75);
+    const extras = []; for (const k of CTYPES) extras.push(makeCreature(k)); for (const k of TKEYS) extras.push(makeTreasure({ type: k, rot: 0, x: 0, y: 0, z: 0 }));
+    await W.warmup(renderer, camera, extras);
+    await step('Almost there…', 95); composer.render();
+    $('bootfill').style.width = '100%';
+    requestAnimationFrame(frame);
+    setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 800); $('title').hidden = false; }, 150);
+  } catch (e) { bootMsg('Could not start: ' + e.message); console.error(e); }
+})();
 // debug handle (used for automated checks)
 window.__pressure = { get S() { return S; }, set S(v) { S = v; }, P, RS, NET, revealed, get playing() { return playing; }, SUB, camera };
-window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;
+window.__pressure.W = W; window.__pressure.scene = scene; window.__pressure.bloom = bloom; window.__pressure.THREE = THREE; window.__pressure.renderer = renderer; window.__pressure.TREASURES = TREASURES; window.__pressure.LANDMARKS = LANDMARKS; window.__pressure.openShop = openShop; window.__pressure.OUTPOSTS = OUTPOSTS; window.__pressure.SITES = SITES; window.__pressure.CTYPES = CTYPES; window.__pressure.HAZ = HAZARDS; window.__pressure.SUBR = SUB; window.__pressure.STATION = STATION; window.__pressure.holdPos = holdPos;

@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift } from './util.js';
+import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, TURRET_YAW, TURRET_PITCH, STATION, levelOf, WORLD, LEVELS, cliffShift, HAZARDS, HAZ_R } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
 export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
@@ -69,7 +69,7 @@ function lose(S, why = 'flood') {
   ev(S, 'lost', why); endBoss(S, 'lost'); S.cg = []; S.ca = {}; S.m = Math.floor(S.m * .85);
   const d = OUTPOSTS[S.home || 0].dock; S.sub = [d.x, d.y, d.z, d.yaw, 0, 0, 0]; S.fl = 0; S.lk = []; S.cr = []; H.ai.clear(); S.sh = []; S.cl = [...CLAW.rest, 0, -1]; S.dk = (S.home || 0) + 1; H.undockT = 4;
 }
-function maybeRestock(S) {
+function maybeRestock(S) { if (S.hz && S.hz.length > 60) S.hz = S.hz.slice(-60);
   const onFloor = TREASURES.length - S.got.length;
   if (onFloor < TREASURES.length * .55 && S.cl[4] < 0) { S.gen = (S.gen || 0) + 1; genTreasures(S.gen); S.got = S.st.win ? [HEART] : []; S.mv = {}; ev(S, 'restock', S.gen); }
 }
@@ -89,7 +89,7 @@ export function hostStep(S, dt, crew) {
   // the hull has failed: everyone watches the implosion, then the crew wakes up back at the outpost
   if (S.imp) { if (S.t - S.imp > 7.5) lose(S, 'crush'); return; }
   const ids = new Set(crew.map(c => c.id)); const solo = crew.length <= 1;
-  if (!S.ack) S.ack = {}; if (!S.cl) S.cl = [...CLAW.rest, 0, -1]; if (!S.mv) S.mv = {}; if (!S.disc) S.disc = []; if (!S.dyn) S.dyn = []; if (!S.ca) S.ca = {}; if (!S.tu) S.tu = [[0, 0], [0, 0]];
+  if (!S.ack) S.ack = {}; if (!S.cl) S.cl = [...CLAW.rest, 0, -1]; if (!S.mv) S.mv = {}; if (!S.disc) S.disc = []; if (!S.dyn) S.dyn = []; if (!S.ca) S.ca = {}; if (!S.tu) S.tu = [[0, 0], [0, 0]]; if (!S.hz) S.hz = [];
   // ---- seats ----
   for (const k of Object.values(SEATKEY)) if (S[k] && !ids.has(S[k])) S[k] = '';
   for (const c of crew) {
@@ -130,6 +130,15 @@ export function hostStep(S, dt, crew) {
     const fl = g + 2.3;
     if (y < fl) { const pen = fl - y; y = fl; if ((pen > .35 && Math.abs(spd) > 5.5 || vy < -4.5) && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; spd *= .5; } if (vy < 0) vy = 0; }
     y = Math.min(y, -6.5); x = clamp(x, WORLD.x0 + 150, WORLD.x1 - 150);
+    // floating hazards
+    if (!S.hz) S.hz = []; H.hzT = (H.hzT || 0) - dt; H.stingT = (H.stingT || 0) - dt;
+    for (const hz of HAZARDS) {
+      if (Math.abs(hz.x - x) > 40 || Math.abs(hz.z - z) > 40 || S.hz.includes(hz.id)) continue;
+      const d = Math.hypot(hz.x - x, (hz.y - (y + 1.5)) * 1.6, hz.z - z);
+      if (hz.kind === 'mine' && d < HAZ_R.mine + 2.6) { S.hz.push(hz.id); ev(S, 'mine', [Math.round(hz.x), Math.round(hz.y), Math.round(hz.z), 1]); hullHit(S, 2 + Math.floor(levelOf(-hz.y) / 5)); spd *= .2; }
+      else if (hz.kind === 'jelly' && d < HAZ_R.jelly && H.stingT <= 0) { H.stingT = 2.5; ev(S, 'sting'); if (Math.random() < .35) spawnLeak(S); }
+      else if (hz.kind === 'debris' && d < HAZ_R.debris * hz.s + 2.5) { const dx = x - hz.x, dz = z - hz.z, l = Math.hypot(dx, dz) || 1; x = hz.x + dx / l * (HAZ_R.debris * hz.s + 2.6); z = hz.z + dz / l * (HAZ_R.debris * hz.s + 2.6); if (Math.abs(spd) > 7 && H.scrapeCd <= 0) { hullHit(S, 1); H.scrapeCd = 3; } spd *= -.2; }
+    }
     { const nx = S.up[0] + 1; if (nx < LEVELS.length) { const bx = LEVELS[nx].x0 + cliffShift(z, nx) - 25; if (x > bx) { x = bx; spd *= .3; H.gateT = (H.gateT || 0) - dt; if (H.gateT <= 0) { H.gateT = 4; ev(S, 'gate', nx); } } } } z = clamp(z, WORLD.z0 + 150, WORLD.z1 - 150);
     for (const o of OUTPOSTS) { const od = Math.hypot(x - o.x, z - o.z); if (od < 18 && Math.abs(y - o.dock.y) < 60) { x = o.x + (x - o.x) / od * 18; z = o.z + (z - o.z) / od * 18; spd *= .5; } }
     if (H.undockT <= 0) for (const o of OUTPOSTS) {
@@ -269,6 +278,7 @@ export function hostStep(S, dt, crew) {
         break;
       }
     }
+    if (!hit) for (const hz of HAZARDS) { if (hz.kind !== 'mine' || Math.abs(hz.x - s[1]) > 8 || Math.abs(hz.z - s[3]) > 8 || S.hz.includes(hz.id)) continue; if (Math.hypot(hz.x - s[1], hz.y - s[2], hz.z - s[3]) < HAZ_R.mine) { hit = true; S.hz.push(hz.id); ev(S, 'mine', [Math.round(hz.x), Math.round(hz.y), Math.round(hz.z), 0]); const sd = Math.hypot(hz.x - S.sub[0], hz.y - S.sub[1], hz.z - S.sub[2]); if (sd < 14) hullHit(S, 1); for (const o of S.cr) if (o[6] !== 4 && Math.hypot(o[2] - hz.x, o[3] - hz.y, o[4] - hz.z) < 16) hurtCreature(S, o, 40, -hz.y); break; } }
     if (hit || s[7] <= 0) S.sh.splice(i, 1);
   }
   // boss health / defeat
