@@ -139,7 +139,7 @@ export const inStation = p => p.z > 10.2;
 export const CLAW = { rest: [0, -2.3, -3.4], R: 13 };
 
 // ---------- Economy ----------
-export const UPK = ['hull', 'eng', 'lights', 'cannon', 'pumps', 'cargo', 'claw', 'ballast', 'trate', 'tdmg', 'tboom', 'tmulti', 'tchain'];
+export const UPK = ['hull', 'eng', 'lights', 'cannon', 'pumps', 'cargo', 'claw', 'ballast', 'trate', 'tdmg', 'tboom', 'tmulti', 'tchain', 'pump'];
 export const UPG = {
   hull: { name: 'Hull plating', desc: 'Survive the next level down — needs that level’s boss trophy', vals: LEVELS.map(L => L.d + 60), cost: LEVELS.slice(1).map((_, i) => Math.round(300 * Math.pow(1.75, i) / 10) * 10), fmt: v => v.toLocaleString('en-GB') + ' m', trophy: true },
   ballast: { name: 'Ballast tanks', desc: 'How fast you sink and rise', vals: [8, 16, 28, 45, 70], cost: [900, 5000, 22000, 90000], fmt: v => v + ' m/s' },
@@ -152,10 +152,11 @@ export const UPG = {
   cannon: { name: 'Bow cannon', desc: 'Pilot’s forward gun', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [800, 4000, 18000, 70000], fmt: v => v.toFixed(1) + '×' },
   lights: { name: 'Floodlights', desc: 'Light range in the dark', vals: [60, 90, 130, 180, 240], cost: [600, 3000, 14000, 60000], fmt: v => v + ' m' },
   pumps: { name: 'Bulkhead seals', desc: 'Leaks let water in more slowly', vals: [1, .8, .64, .5, .38], cost: [600, 3000, 14000, 50000], fmt: v => Math.round(v * 100) + '% inflow' },
+  pump: { name: 'Bilge pump tank', desc: 'How much water the hose can hoover at sea before you must dock to empty it', vals: [1.5, 2.5, 4, 6, 9], cost: [800, 4000, 16000, 60000], fmt: v => v + ' sub-loads' },
   cargo: { name: 'Storage hold', desc: 'Rack space in the hold — big finds take more room', vals: [6, 10, 16, 24, 36], cost: [500, 3000, 15000, 60000], fmt: v => v + ' spaces' },
   claw: { name: 'Claw arm', desc: 'Cable length and winch speed', vals: [25, 40, 60, 80, 110], cost: [600, 3000, 14000, 50000], fmt: v => v + ' m' },
 };
-export const SHOP_ORDER = ['hull', 'trate', 'tdmg', 'tboom', 'tmulti', 'tchain', 'cannon', 'eng', 'ballast', 'lights', 'pumps', 'cargo', 'claw'];
+export const SHOP_ORDER = ['hull', 'trate', 'tdmg', 'tboom', 'tmulti', 'tchain', 'cannon', 'eng', 'ballast', 'lights', 'pumps', 'pump', 'cargo', 'claw'];
 export const TTYPE = {
   crate: { name: 'Salvage crate', base: 140, w: 1, glow: 0xffc23a },
   amphora: { name: 'Ancient amphora', base: 220, w: 1, glow: 0xffa860 },

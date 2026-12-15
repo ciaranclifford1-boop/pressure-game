@@ -167,8 +167,14 @@ export function hostStep(S, dt, crew) {
   // ---- flooding & repair ----
   // water only comes in through open leaks and never drains at sea — hoover it out at an outpost
   const seal = UPG.pumps.vals[S.up[4]];
-  let vac = 0; if (S.dk) for (const c of crew) if (c.p.vac) vac++;
-  S.fl = clamp(S.fl + (S.lk.length * .009 * seal - vac * .045) * dt, 0, 1);
+  // the bilge hose runs into an onboard pump tank: at sea it fills up, at an outpost it's emptied
+  const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0]; if (S.pc === undefined || S.pc > pcap) S.pc = Math.min(S.pc ?? pcap, pcap);
+  let vac = 0; for (const c of crew) if (c.p.vac) vac++;
+  if (S.dk) S.pc = Math.min(pcap, S.pc + dt * pcap / 4);
+  let suck = Math.min(vac * .045 * dt, S.fl); if (!S.dk) { suck = Math.min(suck, S.pc); S.pc = Math.max(0, S.pc - suck); if (vac && S.pc <= 0 && !H.pcWarn) { H.pcWarn = 1; ev(S, 'pumpfull'); } }
+  if (S.pc > .05) H.pcWarn = 0;
+  S.pc = Math.round(S.pc * 1000) / 1000;
+  S.fl = clamp(S.fl + S.lk.length * .009 * seal * dt - suck, 0, 1);
   for (let i = S.lk.length - 1; i >= 0; i--) {
     const l = S.lk[i]; let rate = S.dk ? .5 : 0;
     for (const c of crew) if (c.p.patch === l[0]) rate += .8;

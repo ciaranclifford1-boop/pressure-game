@@ -411,6 +411,7 @@ function handleEvents() {
       case 'buy': cloudDirty = 2; SFX.buy(); toast(a === 0 ? `Hull rated to ${fmtD(UPG.hull.vals[S.up[0]])} — level ${S.up[0] + 1} open` : `${UPG[UPK[a]].name} upgraded`, 'good'); if (P.shop) renderShop(); break;
       case 'nofunds': SFX.deny(); if (a !== undefined) toast('Not enough money', 'bad'); break;
       case 'implode': startImplosion(); break;
+      case 'pumpfull': SFX.deny(); toast('Bilge pump tank is full — dock at an outpost to empty it', 'bad'); break;
       case 'mine': { SFX.hit(); SFX.kill(); spark(a[0], a[1], a[2], 0xffb070, 60); bubbles.emit(a[0], a[1], a[2], 80); const dd = Math.hypot(a[0] - RS.x, a[1] - RS.y, a[2] - RS.z); shake = Math.max(shake, clamp(2.4 - dd / 30, .2, 2.4)); if (a[3]) { hurt = 1; flicker = 1; toast('Hit a sea mine!', 'bad'); } break; }
       case 'sting': flicker = 1.2; SFX.zap(); if (tNow - (window.__stingT || -99) > 8) { window.__stingT = tNow; toast('Jellyfish bloom — the stings are shorting the hull!', 'bad'); } break;
       case 'gate': SFX.creak(); shake = Math.max(shake, .5); toast(`The hull can’t take ${LEVELS[a].name} (${fmtD(LEVELS[a].d)}) — beat the boss and upgrade the hull to go on`, 'bad'); break;
@@ -501,7 +502,7 @@ function updatePlayer(dt) {
       else if (near(SEAT.claw.x - .4, SEAT.claw.z, 1.2)) best = { type: 'claw' };
       else if (near(-SUBI.hw + .45, TURRETS[0].pos[2], 1.0)) best = { type: 'gun', seat: 'tl' };
       else if (near(SUBI.hw - .45, TURRETS[1].pos[2], 1.0)) best = { type: 'gun', seat: 'tr' };
-      else if (S.dk && near(-SUBI.hw + .55, 8.75, 1.2) && !P.hose) best = { type: 'hose' };
+      else if (near(-SUBI.hw + .55, 8.75, 1.2) && !P.hose) best = { type: 'hose' };
       else if (S.dk && carrying && near(ST.sell.x, ST.sell.z, ST.sell.r + 1.2)) best = { type: 'sell' };
       else if (S.dk && near(ST.ship.x, ST.ship.z, 1.8)) best = { type: 'ship' };
       else if (S.dk && near(ST.bait.x, ST.bait.z, 1.8)) best = { type: 'bait' };
@@ -509,8 +510,9 @@ function updatePlayer(dt) {
         let bd2 = 1.6; for (const [uid, pos] of holdPos) { const v = new THREE.Vector3(pos.x, pos.y, pos.z).sub(eye); const d = v.length(); const dt2 = v.normalize().dot(look); if (d < 2.2 && dt2 > .3 && d - dt2 < bd2) { bd2 = d - dt2; best = { type: 'take', uid }; } }
       } else if (carrying) best = { type: 'drop' };
     }
-    if (P.hose && (!S.dk || P.mode !== 'walk')) P.hose = false;
-    if (P.hose && (!best || best.type === 'drop')) { P.vac = (held || mouseHeld) && S.fl > 0; interact = { key: isTouch ? 'USE' : 'Hold E', text: S.fl > .005 ? (P.vac ? `Hoovering… ${Math.round(S.fl * 100)}%` : `Hoover the water · ${Math.round(S.fl * 100)}%`) : 'All dry — put the hose back at the reel', prog: 1 - S.fl }; best = null; if (S.fl <= .005 && Math.hypot(P.x + SUBI.hw - .55, P.z - 8.75) < 1.4 && act) { P.hose = false; SFX.clack(); } }
+    if (P.hose && P.mode !== 'walk') P.hose = false;
+    const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0], pleft = S.dk ? pcap : (S.pc ?? pcap);
+    if (P.hose && (!best || best.type === 'drop')) { P.vac = (held || mouseHeld) && S.fl > 0 && pleft > 0; interact = { key: isTouch ? 'USE' : 'Hold E', text: !S.dk && pleft <= 0 ? 'Pump tank is full — dock at an outpost to empty it' : S.fl > .005 ? (P.vac ? `Hoovering… ${Math.round(S.fl * 100)}%` : `Hoover the water · ${Math.round(S.fl * 100)}%`) : 'All dry — put the hose back at the reel', prog: 1 - S.fl }; best = null; if (Math.hypot(P.x + SUBI.hw - .55, P.z - 8.75) < 1.4 && act && !(held && S.fl > .005 && pleft > 0)) { P.hose = false; SFX.clack(); } }
     if (best) {
       if (best.type === 'leak') { interact = { key: 'E', text: held ? 'Patching…' : 'Hold to patch the leak', prog: best.prog }; if (held) { P.patch = best.id; patchSnd -= dt; if (patchSnd <= 0) { SFX.weld(); patchSnd = .09; } } }
       else if (best.type === 'pilot') { const h = S.pi; interact = { key: 'E', text: h ? `${crewName(h)} is piloting` : 'Take the helm' }; if (act && !h) sit('pilot'); }
@@ -519,7 +521,7 @@ function updatePlayer(dt) {
       else if (best.type === 'take') { const it = S.cg.find(q => q[2] === best.uid); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: `Pick up ${TTYPE[ty].name}${ty === 'trophy' ? '' : ' · ' + fmt$(it ? it[1] : 0)}` }; if (act) { P.take = best.uid; P.takeT = tNow; SFX.grab(); } }
       else if (best.type === 'drop') { const it = S.cg.find(q => q[2] === S.ca[id]); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: ty === 'trophy' ? 'Carrying a trophy — the Shipwright uses it from the hold · E put back' : `Carrying ${TTYPE[ty].name} — take it to the TRADE pad · E put back` }; if (act) { P.take = 0; SFX.clack(); } }
       else if (best.type === 'sell') { const it = S.cg.find(q => q[2] === S.ca[id]); const ty = it ? TKEYS[it[0]] : 'crate'; interact = { key: 'E', text: ty === 'trophy' ? 'Trophies can’t be sold — Shipwright uses them for the hull' : `Sell ${TTYPE[ty].name} for ${fmt$(it ? it[1] : 0)}` }; if (act) P.sell++; }
-      else if (best.type === 'hose') { interact = { key: 'E', text: S.fl > .01 ? `Grab the bilge hose — hoover out the water (${Math.round(S.fl * 100)}%)` : 'Bilge hose · the sub is dry' }; if (act) { P.hose = true; SFX.grab(); toast('Hold E or click to hoover up the water', 'info'); } }
+      else if (best.type === 'hose') { interact = { key: 'E', text: S.fl > .01 ? `Grab the bilge hose — water ${Math.round(S.fl * 100)}% · pump tank ${Math.round(pleft / pcap * 100)}%` : 'Bilge hose · the sub is dry' }; if (act) { P.hose = true; SFX.grab(); toast('Hold E or click to hoover up the water', 'info'); } }
       else if (best.type === 'ship') { interact = { key: 'E', text: 'Shipwright · upgrade the sub' }; if (act) openShop('ship'); }
       else if (best.type === 'bait') { interact = { key: 'E', text: `Bait counter · boss blood (${S.blood || 0} aboard)` }; if (act) openShop('bait'); }
       else if (best.type === 'claw') { const h = S.cw; interact = { key: 'E', text: h ? `${crewName(h)} is on the claw` : 'Claw arm station' }; if (act && !h) sit('claw'); }
@@ -886,6 +888,7 @@ function updateHUD(dt, t) {
   $('money').textContent = fmt$(S.m); $('cargo').textContent = `${holdUsed(S.cg)}/${UPG.cargo.vals[S.up[5]]}`;
   $('dzone').textContent = `L${zoneOf(depth) + 1} ${ZONES[zoneOf(depth)].name} · hull L${S.up[0] + 1} · ` + Math.round(atm(depth)).toLocaleString('en-GB') + ' atm';
   { const bb = $('bossbar'); if (S.boss) { bb.hidden = false; $('bossName').textContent = S.boss.wait ? `${S.boss.n} · approaching…` : S.boss.n; $('bossFill').style.width = (S.boss.wait ? 100 : S.boss.hp * 100) + '%'; } else bb.hidden = true; } $('dchipT').textContent = fmtD(depth); $('dchipT').style.color = depth > rating ? '#ff6b6b' : '';
+  { const pcap = UPG.pump.vals[S.up[UPK.indexOf('pump')] || 0], pl = S.dk ? pcap : (S.pc ?? pcap), f = pl / pcap; $('pumpF').style.width = (f * 100) + '%'; $('pumpF').style.background = f < .2 ? '#ff6b6b' : '#ffc21a'; $('pumpT').textContent = Math.round(f * 100) + '%'; }
   $('flood').style.width = (S.fl * 100) + '%'; $('floodT').textContent = Math.round(S.fl * 100) + '%'; $('floodT').style.color = S.fl > .5 ? '#ff6b6b' : '';
   const al = [];
   if (S.lk.length) al.push(['Hull breach! ' + (S.lk.length > 1 ? `${S.lk.length} leaks` : 'Patch the leak'), '']);
