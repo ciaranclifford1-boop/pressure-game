@@ -1,5 +1,5 @@
 // Authoritative simulation — runs on the host (the crew member who has been aboard longest)
-import { clamp, damp, angDiff, terrainH, DOCK, OUTPOST, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, HEART, genTreasures, LEAK_SLOTS, SEAT, SUBI, CLAW, LANDMARKS, collide, roomOf, objDone, OBJ } from './util.js';
+import { clamp, damp, angDiff, terrainH, DOCK, OUTPOST, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, SEAT, SUBI, CLAW, LANDMARKS, collide, roomOf, objDone, OBJ } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v3';
 export const SAVE = { key: SAVE_KEY, owner: 'local' };
@@ -152,7 +152,7 @@ export function hostStep(S, dt, crew) {
     const w = clawWorld(S); const g = terrainH(w[0], w[2]) + .9; if (w[1] < g) cl[1] += g - w[1];
     // stow into cargo when reeled home
     if (cl[4] >= 0 && Math.hypot(cl[0] - CLAW.rest[0], cl[1] - CLAW.rest[1], cl[2] - CLAW.rest[2]) < 1.7) {
-      if (S.cg.length < cap) { const id = cl[4]; const ty = TREASURES[id].type; S.cg.push([TKEYS.indexOf(ty), TREASURES[id].value]); S.st.sal++; if (ty === 'idol' || ty === 'mask') S.st.idols++; if (id === HEART) S.st.heart = 1; cl[4] = -1; cl[3] = 0; ev(S, 'loot', [TKEYS.indexOf(ty), TREASURES[id].value]); }
+      if (holdUsed(S.cg) + (TSIZE[TREASURES[cl[4]].type] || 1) <= cap) { const id = cl[4]; const ty = TREASURES[id].type; S.cg.push([TKEYS.indexOf(ty), TREASURES[id].value]); S.st.sal++; if (ty === 'idol' || ty === 'mask') S.st.idols++; if (id === HEART) S.st.heart = 1; cl[4] = -1; cl[3] = 0; ev(S, 'loot', [TKEYS.indexOf(ty), TREASURES[id].value]); }
       else if (H.fullT <= 0) { ev(S, 'full'); H.fullT = 6; }
     }
   }

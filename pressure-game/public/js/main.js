@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, SEAT, TERMINAL, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
+import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, genTreasures, HEART, atm, fmtD, DOCK, OUTPOST, SEAT, TERMINAL, LEAK_SLOTS, UPG, UPK, CTYPE, CTYPES, TTYPE, TREASURES, OBJ, CREW_COLORS, ZONES, zoneOf, collide, fmt$, SUBI, WORLD, LANDMARKS, CLAW, HOLO } from './util.js';
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE } from './sim.js';
@@ -186,6 +186,29 @@ function drawSonar(t) {
   SUB.sonarTex.needsUpdate = true;
 }
 
+// ---------------- storage hold: what you've reeled in sits on the racks ----------------
+let holdKey = '', holdModels = [];
+const hctx = SUB.holdCanvas.getContext('2d');
+function updateHold() {
+  const cap = UPG.cargo.vals[S.up[5]] || 6; const key = JSON.stringify(S.cg) + '|' + cap; if (key === holdKey) return; holdKey = key;
+  for (const m of holdModels) I.remove(m); holdModels = [];
+  // fill bottom shelf first, back row then front; an item takes `size` consecutive spaces
+  let cell = 0;
+  for (const [ti] of S.cg) {
+    const type = TKEYS[ti], size = TSIZE[type] || 1; if (cell + size > SUB.hold.length) break;
+    const a = SUB.hold[cell].p, b = SUB.hold[cell + size - 1].p; const m = makeTreasure({ type, rot: Math.random() * 6, x: 0, y: 0, z: 0 });
+    m.userData.glow.scale.multiplyScalar(.2); m.userData.glow.material.opacity = .35; m.userData.col.visible = false;
+    const box3 = new THREE.Box3().setFromObject(m.userData.inner); const sz = box3.getSize(new THREE.Vector3()); const fit = Math.min(.42 * Math.max(1, size / 2) / Math.max(sz.x, sz.z, .01), (size >= 4 ? 1.2 : .6) / Math.max(sz.y, .01));
+    m.scale.setScalar(fit); m.position.set((a.x + b.x) / 2, a.y - .32 + (size >= 4 ? 0 : 0), (a.z + b.z) / 2); m.traverse(o => { if (o.material) o.material.fog = false; });
+    I.add(m); holdModels.push(m); cell += size;
+  }
+  SUB.hold.forEach((c, i) => { c.outline.visible = i < cap && i >= cell; });
+  const g = hctx; g.fillStyle = '#071218'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffc21a'; g.font = 'bold 22px sans-serif'; g.fillText('HOLD', 14, 30);
+  const used = holdUsed(S.cg); g.fillStyle = '#e8f6fb'; g.font = 'bold 40px sans-serif'; g.fillText(`${used}/${cap}`, 14, 78);
+  g.fillStyle = 'rgba(77,255,143,.2)'; g.fillRect(14, 96, 228, 14); g.fillStyle = used >= cap ? '#ff6b6b' : '#4dff8f'; g.fillRect(14, 96, 228 * Math.min(1, used / cap), 14);
+  let v = 0; for (const c of S.cg) v += c[1]; g.fillStyle = '#9fffcf'; g.font = '18px sans-serif'; g.fillText(fmt$(v), 140, 30);
+  SUB.holdTex.needsUpdate = true;
+}
 // ---------------- holo table + claw screen ----------------
 function updateHolo() {
   const H = SUB.holo, N = H.N, p = H.pos, R = 140; const c = Math.cos(RS.yaw), s = Math.sin(RS.yaw);
@@ -203,6 +226,7 @@ function drawClawScreen(t) {
   const cable = UPG.claw.vals[S.up[6]] || 22, out = Math.max(0, CLAW.rest[1] - (S.cl ? S.cl[1] : CLAW.rest[1]));
   g.fillStyle = 'rgba(77,255,143,.2)'; g.fillRect(16, 48, 28, 128); g.fillStyle = '#4dff8f'; g.fillRect(16, 48, 28, 128 * out / cable);
   g.font = 'bold 16px sans-serif'; g.fillStyle = '#9fffcf'; g.fillText(`CABLE ${out.toFixed(0)} m`, 56, 62);
+  g.fillStyle = '#e8f6fb'; g.font = 'bold 14px sans-serif'; g.fillText(`HOLD ${holdUsed(S.cg)}/${UPG.cargo.vals[S.up[5]]}`, 150, 175); g.font = 'bold 16px sans-serif';
   const hd = S.cl && S.cl[4] >= 0; g.fillStyle = hd ? '#ffc21a' : '#5fe3ff'; g.fillText(hd ? 'HOLDING' : S.cl && S.cl[3] ? 'CLOSED' : 'OPEN', 56, 86);
   if (hd) { g.fillStyle = '#e8f6fb'; g.font = '14px sans-serif'; g.fillText(TTYPE[TREASURES[S.cl[4]].type].name, 56, 106); }
   g.fillStyle = `rgba(77,255,143,${.5 + .5 * Math.sin(t * 4)})`; g.beginPath(); g.arc(230, 30, 6, 0, 7); g.fill();
@@ -305,7 +329,7 @@ function handleEvents() {
       case 'drop': SFX.clack(); toast('Treasure dropped!', 'bad'); break;
       case 'disc': { cloudDirty = 2; SFX.disc(); const L = LANDMARKS[a]; banner('DISCOVERED  ·  +' + fmt$(L.bonus), L.name.toUpperCase()); discovered.add(a); break; }
       case 'loot': { SFX.loot(); toast(`Stowed: ${TTYPE[TKEYS[a[0]]].name}  ·  ${fmt$(a[1])}`, 'good'); break; }
-      case 'full': toast('Cargo hold full — sell at the outpost', 'bad'); break;
+      case 'full': toast('No room in the storage hold — sell at the outpost or upgrade the hold', 'bad'); break;
       case 'dock': SFX.dock(); banner('OUTPOST 7', 'DOCKED'); break;
       case 'undock': SFX.seat(); break;
       case 'sell': cloudDirty = 2; SFX.cash(); toast(`Sold ${a[0]} item${a[0] > 1 ? 's' : ''}  +${fmt$(a[1])}`, 'good'); break;
@@ -431,7 +455,7 @@ function syncRender(dt, t) {
   // water
   SUB.water.visible = RS.fl > .003; SUB.water.position.y = RS.fl * 2.7; SUB.water.material.uniforms.uT.value = t; SUB.water.material.uniforms.uA.value = 1;
   // cargo
-  SUB.crates.forEach((c, i) => c.visible = i < S.cg.length);
+  updateHold();
   // leaks
   const live = new Set();
   for (const l of S.lk) {
@@ -638,7 +662,7 @@ function updateHUD(dt, t) {
     const hw = RS.clawW, got = new Set(S.got), list = [];
     for (const t of TREASURES) { if (got.has(t.id)) continue; if (Math.abs(t.x - hw.x) > 45 || Math.abs(t.z - hw.z) > 45) continue; const p = tpos(S, t.id); const d = Math.hypot(p[0] - hw.x, p[1] + .7 - hw.y, p[2] - hw.z); if (d < 45) list.push([d, t, p]); }
     list.sort((a, b) => a[0] - b[0]);
-    list.slice(0, 4).forEach(([d, t, p], i) => { const inR = d < 3.8; tmpV.set(p[0], p[1] + 1.2, p[2]); const e = marker(mi++); tmpV.project(camera); if (tmpV.z > 1) { e.style.display = 'none'; return; } e.style.display = ''; e.style.left = ((tmpV.x + 1) / 2 * innerWidth) + 'px'; e.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px'; const c = inR ? '#4dff8f' : '#ffc21a'; e.style.color = c; const html = `${diamond(c)}<span>${inR ? 'IN REACH — GRAB' : TTYPE[t.type].name}</span><span style="color:#cfe9f3">${d.toFixed(1)} m · ${fmt$(t.value)}</span>`; if (e._h !== html) { e.innerHTML = html; e._h = html; } });
+    list.slice(0, 4).forEach(([d, t, p], i) => { const inR = d < 3.8; tmpV.set(p[0], p[1] + 1.2, p[2]); const e = marker(mi++); tmpV.project(camera); if (tmpV.z > 1) { e.style.display = 'none'; return; } e.style.display = ''; e.style.left = ((tmpV.x + 1) / 2 * innerWidth) + 'px'; e.style.top = ((1 - tmpV.y) / 2 * innerHeight) + 'px'; const c = inR ? '#4dff8f' : '#ffc21a'; e.style.color = c; const html = `${diamond(c)}<span>${inR ? 'IN REACH — GRAB' : TTYPE[t.type].name}</span><span style="color:#cfe9f3">${d.toFixed(1)} m · ${fmt$(t.value)} · ${TSIZE[t.type] || 1} sp</span>`; if (e._h !== html) { e.innerHTML = html; e._h = html; } });
   }
   for (let i = mi; i < markerPool.length; i++) markerPool[i].style.display = 'none';
   $('cross').className = P.mode === 'pilot' && P.view === 'inside' && !clawing ? 'aim' : ''; $('cross').style.display = P.mode === 'nav' ? 'none' : '';
@@ -647,7 +671,7 @@ function updateHUD(dt, t) {
   if (interact && !P.shop) { pr.hidden = false; $('pk').textContent = isTouch ? 'USE' : interact.key; $('pt').textContent = interact.text; $('pfill').style.width = interact.prog !== undefined ? (interact.prog * 100) + '%' : '0'; } else pr.hidden = true;
   hudT -= dt; if (hudT > 0) return; hudT = .12;
   const o = OBJ[S.ob]; $('objT').textContent = o.t + (o.c ? ` (${Math.min(S.st[o.c], o.n)} / ${o.n})` : ''); $('objH').textContent = o.h;
-  $('money').textContent = fmt$(S.m); $('cargo').textContent = `${S.cg.length}/${UPG.cargo.vals[S.up[5]]}`;
+  $('money').textContent = fmt$(S.m); $('cargo').textContent = `${holdUsed(S.cg)}/${UPG.cargo.vals[S.up[5]]}`;
   $('dzone').textContent = ZONES[zoneOf(depth)].name + ' · ' + Math.round(atm(depth)).toLocaleString('en-GB') + ' atm'; $('dchipT').textContent = fmtD(depth); $('dchipT').style.color = depth > rating ? '#ff6b6b' : '';
   $('flood').style.width = (S.fl * 100) + '%'; $('floodT').textContent = Math.round(S.fl * 100) + '%'; $('floodT').style.color = S.fl > .5 ? '#ff6b6b' : '';
   const al = [];
@@ -656,7 +680,7 @@ function updateHUD(dt, t) {
   if (S.cr.some(c => c[6] === 2) || tNow - chargeT < 3) al.push(['Creature detected!', '']);
   if (S.fl > .5) al.push(['Flooding ' + Math.round(S.fl * 100) + '%', '']);
   if (depth > rating * .85 && depth <= rating) al.push(['Hull stress ' + Math.round(depth / rating * 100) + '%', 'warn']);
-  if (S.cg.length >= UPG.cargo.vals[S.up[5]]) al.push(['Cargo full — return to sell', 'warn']);
+  if (holdUsed(S.cg) >= UPG.cargo.vals[S.up[5]]) al.push(['Storage hold full — return to sell', 'warn']);
   const ah = al.map(([t, c]) => `<div class="alert ${c}"><svg width="16" height="16" viewBox="0 0 20 20"><path d="M10 2l9 16H1z" fill="#fff"/><path d="M10 8v4M10 14.5v.5" stroke="#b01018" stroke-width="2.2" stroke-linecap="round"/></svg>${t}</div>`).join('');
   if ($('alerts')._h !== ah) { $('alerts').innerHTML = ah; $('alerts')._h = ah; }
   // crew
@@ -669,7 +693,7 @@ function updateHUD(dt, t) {
   // pilot info
   let pi = '';
   const clawing2 = P.mode === 'claw' || (P.mode === 'pilot' && P.cm);
-  if (clawing2) { const cable = UPG.claw.vals[S.up[6]], out = Math.max(0, CLAW.rest[1] - S.cl[1]); const h = S.cl[4]; pi = `Cable ${out.toFixed(0)} / ${cable} m · ${h >= 0 ? 'Holding ' + TTYPE[TREASURES[h].type].name + (TTYPE[TREASURES[h].type].w > 2 ? ' (heavy)' : '') + ' — reel up to stow' : (isTouch ? '▼ lower · ▲ raise · GRAB' : 'Shift lower · Space raise · Click grab')}`; }
+  if (clawing2) { const cable = UPG.claw.vals[S.up[6]], out = Math.max(0, CLAW.rest[1] - S.cl[1]); const h = S.cl[4]; pi = `Cable ${out.toFixed(0)} / ${cable} m · ${h >= 0 ? 'Holding ' + TTYPE[TREASURES[h].type].name + ' (' + (TSIZE[TREASURES[h].type] || 1) + ' space' + ((TSIZE[TREASURES[h].type] || 1) > 1 ? 's' : '') + ')' + ' — reel up to stow' : (isTouch ? '▼ lower · ▲ raise · GRAB' : 'Shift lower · Space raise · Click grab')}`; }
   else if (P.mode === 'pilot') pi = S.dk ? 'Docked · throttle to depart' : `${Math.abs(S.sub[4]).toFixed(1)} m/s · ${S.sub[6] < -.5 ? '↓' : S.sub[6] > .5 ? '↑' : ''}${Math.abs(S.sub[6]).toFixed(0)} m/s · ${isTouch ? 'VIEW' : 'V'} outside · ${isTouch ? 'CLAW' : 'G'} claw`;
   else if (S.dk) pi = 'Docked at Outpost 7';
   $('pilotInfo').textContent = pi;

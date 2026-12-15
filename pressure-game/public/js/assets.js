@@ -317,9 +317,28 @@ export function buildSub() {
     I.add(at(cyl(.08, .08, 2.0, M.pipeRed), hw - .5, 2.0, pz));
   }
   // cargo crates
-  const crGeo = new THREE.BoxGeometry(.6, .5, .6); const crM = std({ map: T.crate, roughness: .6, metalness: .4, fog: false, emissive: 0xffb020, emissiveMap: T.crate, emissiveIntensity: .35 });
-  for (let i = 0; i < 14; i++) { const c = new THREE.Mesh(crGeo, crM); const col = i % 2, row = (i >> 1) % 4, lay = i >> 3; c.position.set(-1.85 + col * .65, .25 + lay * .52, 4.6 + row * .64); c.rotation.y = (Math.random() - .5) * .2; c.visible = false; I.add(c); R.crates.push(c); }
-  I.add(at(box(1.4, .05, 2.7, M.hazard), -1.55, .01, 5.65));
+  // storage hold: racks along the port wall of the rear room, 3 shelves × 6 bays × 2 deep = 36 spaces
+  {
+    const rackM = std({ color: 0x3a4148, roughness: .5, metalness: .7, fog: false });
+    const shelfY = [.05, .72, 1.39], bayZ = [4.45, 4.93, 5.41, 5.89, 6.37, 6.85], deepX = [-1.98, -1.5];
+    for (const z of [4.2, 7.1]) for (const x of [-2.2, -1.27]) I.add(at(box(.06, 2.1, .06, rackM), x, 1.05, z));
+    for (const y of shelfY) I.add(at(box(1.0, .04, 2.95, rackM), -1.73, y, 5.65));
+    I.add(at(box(1.0, .04, 2.95, rackM), -1.73, 2.06, 5.65));
+    for (const y of shelfY) I.add(at(box(.03, .06, 2.95, M.hazard), -1.22, y + .05, 5.65));
+    const cellLine = new THREE.LineBasicMaterial({ color: new THREE.Color(.25, 1.4, 1.2), transparent: true, opacity: .5, fog: false });
+    const cellGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(.42, .6, .44));
+    R.hold = [];
+    for (let s = 0; s < 3; s++) for (let b = 0; b < 6; b++) for (let d = 0; d < 2; d++) {
+      const p = new THREE.Vector3(deepX[d], shelfY[s] + .34, bayZ[b]); const outline = new THREE.LineSegments(cellGeo, cellLine); outline.position.copy(p); I.add(outline);
+      R.hold.push({ p, outline });
+    }
+    const sign = document.createElement('canvas'); sign.width = 256; sign.height = 64; { const g = sign.getContext('2d'); g.fillStyle = '#f2b705'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#141414'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'; g.fillText('STORAGE HOLD', 128, 45); }
+    const st = new THREE.CanvasTexture(sign); st.colorSpace = THREE.SRGBColorSpace; const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.0, .25), new THREE.MeshBasicMaterial({ map: st, fog: false })); sm.position.set(-1.2, 2.35, 4.05); I.add(sm);
+    // hold capacity display (canvas)
+    const hc = document.createElement('canvas'); hc.width = 256; hc.height = 128; R.holdCanvas = hc; R.holdTex = new THREE.CanvasTexture(hc); R.holdTex.colorSpace = THREE.SRGBColorSpace;
+    const hs = new THREE.Mesh(new THREE.PlaneGeometry(.7, .35), new THREE.MeshBasicMaterial({ map: R.holdTex, color: new THREE.Color(1.5, 1.5, 1.5), fog: false })); hs.position.set(-1.2, 1.75, 4.06); I.add(hs);
+    I.add(at(box(1.1, .05, 3.0, M.hazard), -1.73, .005, 5.65));
+  }
   // ---- exterior hull ----
   const E = new THREE.Group(); sub.add(E); R.exterior = E;
   const prof = [[0.01, -11.2], [1.1, -10.9], [1.9, -10.2], [2.5, -8.8], [2.95, -6.5], [3.12, -3], [3.15, 1], [3.1, 4.5], [2.95, 6.4]].map(([r, y]) => new THREE.Vector2(r, y));

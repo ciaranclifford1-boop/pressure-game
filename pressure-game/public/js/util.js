@@ -93,7 +93,7 @@ export const UPG = {
   lights: { name: 'Floodlights', desc: 'Light range in the dark', vals: [60, 90, 130, 180, 240], cost: [600, 3000, 14000, 60000], fmt: v => v + ' m' },
   cannon: { name: 'Pulse cannon', desc: 'Damage and fire rate', vals: [1, 1.7, 2.6, 3.8, 5.5], cost: [800, 4000, 18000, 70000], fmt: v => v.toFixed(1) + '×' },
   pumps: { name: 'Bilge pumps', desc: 'Drains flood water', vals: [0.004, 0.009, 0.015, 0.022, 0.03], cost: [600, 3000, 14000, 50000], fmt: v => (v * 100).toFixed(1) + '%/s' },
-  cargo: { name: 'Cargo hold', desc: 'Treasure you can carry', vals: [3, 4, 6, 8, 12], cost: [500, 3000, 15000, 60000], fmt: v => v + ' slots' },
+  cargo: { name: 'Storage hold', desc: 'Rack space in the hold — big finds take more room', vals: [6, 10, 16, 24, 36], cost: [500, 3000, 15000, 60000], fmt: v => v + ' spaces' },
   claw: { name: 'Claw arm', desc: 'Cable length and winch speed', vals: [25, 40, 60, 80, 110], cost: [600, 3000, 14000, 50000], fmt: v => v + ' m' },
 };
 export const TTYPE = {
@@ -112,6 +112,9 @@ export const TTYPE = {
   heart: { name: 'The Abyss Heart', base: 250000, w: 3, glow: 0xff3d6e },
 };
 export const TKEYS = Object.keys(TTYPE);
+// how much rack space each kind of find takes in the hold
+export const TSIZE = { crate: 1, amphora: 1, chest: 2, pearl: 2, safe: 2, bell: 2, idol: 2, mask: 1, head: 4, crystal: 2, fossil: 4, relic: 2, heart: 4 };
+export const holdUsed = cg => cg.reduce((s, c) => s + (TSIZE[TKEYS[c[0]]] || 1), 0);
 const ZT = [[['crate', 3], ['amphora', 2]], [['chest', 3], ['pearl', 2]], [['safe', 2], ['bell', 2], ['chest', 1]], [['idol', 3], ['mask', 2], ['head', 1]], [['crystal', 3], ['fossil', 2]], [['relic', 2], ['fossil', 1], ['crystal', 1]], [['relic', 1]]];
 // shelves: radius bands that hold treasure (rim → floor)
 const SHELF = [[2000, 2480], [1660, 1890], [1300, 1560], [950, 1190], [590, 820], [285, 440], [0, 150]];
