@@ -20,5 +20,10 @@ export async function signIn() {
   catch (e) { if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) await A.signInWithRedirect(auth, p); else throw e; }
 }
 export async function signOut() { await A.signOut(auth); }
-export async function loadCloud() { if (!CLOUD.user) return null; const snap = await F.getDoc(F.doc(db, 'saves', CLOUD.user.uid)); return snap.exists() ? snap.data() : null; }
-export async function saveCloud(data) { if (!CLOUD.user) return; await F.setDoc(F.doc(db, 'saves', CLOUD.user.uid), { ...data, name: CLOUD.user.displayName || '' }); }
+// one document per player: { slots: { s0: save, s1: save, … } } (older single saves are read as slot 0)
+export async function loadCloud() {
+  if (!CLOUD.user) return null; const snap = await F.getDoc(F.doc(db, 'saves', CLOUD.user.uid)); if (!snap.exists()) return null;
+  const d = snap.data(); const slots = Object.assign({}, d.slots || {}); if (!slots.s0 && d.v === 4) { const { slots: _, name, ...legacy } = d; slots.s0 = legacy; } return slots;
+}
+export async function saveCloud(slot, data) { if (!CLOUD.user || slot < 0) return; await F.setDoc(F.doc(db, 'saves', CLOUD.user.uid), { slots: { ['s' + slot]: data }, name: CLOUD.user.displayName || '' }, { merge: true }); }
+export async function deleteCloud(slot) { if (!CLOUD.user || slot < 0) return; await F.updateDoc(F.doc(db, 'saves', CLOUD.user.uid), { ['slots.s' + slot]: F.deleteField() }); }

@@ -9,7 +9,7 @@ import { clamp, lerp, smooth, damp, angDiff, terrainH, TKEYS, TSIZE, holdUsed, g
 import { makeTextures, makeMaterials, buildSub, makeLeak, makePatch, makeDiver, poseDiver, makeCreature, makeTreasure, buildClaw, setClaw, T, M } from './assets.js';
 import { buildWorld, U } from './world.js';
 import { newState, hostStep, pack, hostReset, wipeSave, clawWorld, tpos, saveData, applySave, readLocal, saveState, SAVE, heldType, SEATKEY, turretDir } from './sim.js';
-import { initCloud, onUser, signIn, signOut, loadCloud, saveCloud, CLOUD } from './cloud.js';
+import { initCloud, onUser, signIn, signOut, loadCloud, saveCloud, deleteCloud, CLOUD } from './cloud.js';
 import { NET, connect, publish, others, hostWorld, elect } from './net.js';
 import { initAudio, SFX, audioUpdate } from './audio.js';
 
@@ -146,7 +146,7 @@ function crewList() {
 }
 function myPresence() {
   const inp = P.mode === 'pilot' ? P.inp : [0, 0, 0];
-  return { n: P.name, since: P.since, x: +P.x.toFixed(2), z: +P.z.toFixed(2), yaw: +P.yaw.toFixed(2), want: P.want, in: inp, fire: P.fire, ping: P.ping, wp: P.wp, buy: P.buy, patch: P.patch, walk: +P.walk.toFixed(2), cm: P.mode === 'pilot' && P.cm ? 1 : 0, ci: P.ci, grab: P.grab, ta: [+P.ta[0].toFixed(3), +P.ta[1].toFixed(3)], tf: P.mode === 'gun' && P.tf ? 1 : 0, take: P.take, sell: P.sell, bb: P.bb, rel: P.rel };
+  return { n: P.name, since: P.since, x: +P.x.toFixed(2), z: +P.z.toFixed(2), yaw: +P.yaw.toFixed(2), want: P.want, in: inp, fire: P.fire, ping: P.ping, wp: P.wp, buy: P.buy, patch: P.patch, walk: +P.walk.toFixed(2), cm: P.mode === 'pilot' && P.cm ? 1 : 0, ci: P.ci, grab: P.grab, cap: P.cap ? 1 : 0, ta: [+P.ta[0].toFixed(3), +P.ta[1].toFixed(3)], tf: P.mode === 'gun' && P.tf ? 1 : 0, take: P.take, sell: P.sell, bb: P.bb, rel: P.rel };
 }
 P.inp = [0, 0, 0];
 
@@ -840,36 +840,80 @@ function rnd(a) { return a[(Math.random() * a.length) | 0]; }
 let saved = {}; try { saved = JSON.parse(localStorage.getItem('pressure-prefs') || '{}'); } catch (e) { }
 $('callsign').value = saved.n || rnd(['Marlow', 'Reef', 'Kestrel', 'Nemo', 'Coral', 'Drift', 'Fathom', 'Anchor']) + '-' + ((Math.random() * 90 + 10) | 0);
 const urlCrew = (new URLSearchParams(location.search).get('crew') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 16);
-$('crewcode').value = urlCrew || saved.c || 'main';
 const inviteURL = code => location.origin + location.pathname + '?crew=' + encodeURIComponent(code);
-function crewCode() { return ($('crewcode').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'main').slice(0, 16); }
+function crewCode() { return ($('crewcode').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || '').slice(0, 16); }
 async function shareInvite(code, note) {
   const url = inviteURL(code); let ok = false;
   try { if (isTouch && navigator.share) { await navigator.share({ title: 'Pressure — join my sub', text: `Join my crew “${code}” in Pressure`, url }); ok = true; } } catch (e) { }
   if (!ok) { try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { } }
   if (!ok) { try { const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e) { } }
-  note(ok ? 'Invite link copied — send it to your friends' : url);
+  note(ok ? 'Invite link copied — send it to your crew' : url);
 }
-if (urlCrew) $('lobbyNote').textContent = `You’ve been invited to crew “${urlCrew}” — press Dive in to board.`;
-$('newCrew').onclick = () => { const w = ['reef', 'kelp', 'abyss', 'trench', 'coral', 'brine', 'squid', 'anchor']; $('crewcode').value = rnd(w) + '-' + Math.random().toString(36).slice(2, 6); $('lobbyNote').textContent = 'New crew made — copy the invite link for your friends.'; SFX.ui && SFX.ui(); };
-$('copyInvite').onclick = () => shareInvite(crewCode(), m => $('lobbyNote').textContent = m);
 $('inviteBtn').onclick = () => shareInvite(NET.code || crewCode(), m => toast(m, 'info'));
-$('reset').onclick = () => { if ($('reset').dataset.sure) { wipeSave(); S = newState(); S = applySave(S, { v: 4, m: 0, up: [], ob: 0, st: {}, disc: [], gen: 0, got: [], cg: [], blood: 0, home: 0 }); if (CLOUD.user) saveCloud(saveData(S)).catch(() => { }); $('reset').textContent = 'Progress reset'; } else { $('reset').dataset.sure = 1; $('reset').textContent = 'Tap again to confirm reset'; } };
-$('dive').onclick = () => {
+
+// ---------------- save slots: up to 5 expeditions, each with its own crew code ----------------
+const NSLOT = 5; let slots = new Array(NSLOT).fill(null);
+const slotKey = i => `pressure-save-v4-${SAVE.owner}-s${i}`;
+const newCode = () => rnd(['reef', 'kelp', 'abyss', 'trench', 'coral', 'brine', 'squid', 'anchor', 'manta', 'gulper']) + '-' + Math.random().toString(36).slice(2, 6);
+function readLocalSlots() {
+  const out = []; for (let i = 0; i < NSLOT; i++) { let v = null; try { v = JSON.parse(localStorage.getItem(slotKey(i)) || 'null'); } catch (e) { } out.push(v && v.v === 4 ? v : null); }
+  if (!out.some(Boolean)) { // bring an older single save across as slot 1
+    for (const k of [SAVE.owner === 'local' ? 'pressure-save-v4' : 'pressure-save-v4-' + SAVE.owner]) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v && v.v === 4) { out[0] = v; localStorage.setItem(slotKey(0), JSON.stringify(v)); } } catch (e) { } }
+  }
+  return out;
+}
+async function loadSlots() {
+  slots = readLocalSlots();
+  if (CLOUD.user) { try { const c = await loadCloud(); if (c) for (let i = 0; i < NSLOT; i++) { const cv = c['s' + i]; if (cv && cv.v === 4 && (!slots[i] || (cv.ts || 0) >= (slots[i].ts || 0))) slots[i] = cv; } } catch (e) { console.warn('cloud load failed', e); } }
+  slots.forEach((v, i) => { if (v && !v.code) { v.code = newCode(); writeSlot(i, v); } });
+  renderSlots();
+}
+function writeSlot(i, v) { try { localStorage.setItem(slotKey(i), JSON.stringify(v)); } catch (e) { } if (CLOUD.user) saveCloud(i, v).catch(e => console.warn('cloud save failed', e)); }
+function renderSlots() {
+  const esc = t => String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  $('slots').innerHTML = slots.map((v, i) => {
+    if (!v) return `<div class="slot empty"><div class="si"><b>Slot ${i + 1} · empty</b><em>Start a new expedition with a fresh crew</em></div><button class="play" data-new="${i}">NEW</button></div>`;
+    const lv = (v.up && v.up[0] || 0) + 1, when = v.ts ? new Date(v.ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+    const hl = urlCrew && urlCrew === v.code ? ' hl' : '';
+    return `<div class="slot${hl}"><div class="si"><b>${i + 1} · ${esc(LEVELS[Math.min(lv - 1, LEVELS.length - 1)].name)}</b><em>Level ${lv}/15 · ${fmt$(v.m || 0)} · crew “${esc(v.code)}”${when ? ' · ' + when : ''}</em></div>
+      <button data-inv="${i}" title="Copy invite link">INVITE</button><button class="del" data-del="${i}" title="Delete this save">✕</button><button class="play" data-play="${i}">PLAY</button></div>`;
+  }).join('');
+}
+$('slots').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.new !== undefined) { const i = +d.new; slots[i] = { v: 4, ts: Date.now(), code: newCode(), m: 0, up: [], ob: 0, st: {}, disc: [], gen: 0, got: [], cg: [], blood: 0, home: 0 }; writeSlot(i, slots[i]); renderSlots(); start(i); }
+  else if (d.play !== undefined) start(+d.play);
+  else if (d.inv !== undefined) shareInvite(slots[+d.inv].code, m => $('lobbyNote').textContent = m);
+  else if (d.del !== undefined) {
+    const i = +d.del; if (b.dataset.sure) { slots[i] = null; try { localStorage.removeItem(slotKey(i)); } catch (er) { } if (CLOUD.user) deleteCloud(i).catch(() => { }); renderSlots(); $('lobbyNote').textContent = `Slot ${i + 1} deleted`; }
+    else { b.dataset.sure = 1; b.textContent = 'DELETE?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '✕'; } }, 3000); }
+  }
+});
+$('crewcode').value = urlCrew && !readLocalSlots().some(v => v && v.code === urlCrew) ? urlCrew : '';
+if (urlCrew) $('lobbyNote').textContent = `You’ve been invited to crew “${urlCrew}” — press Board as crew to join them.`;
+$('dive').onclick = () => { const c = crewCode(); if (!c) { $('lobbyNote').textContent = 'Enter a friend’s crew code — or press PLAY on one of your saves'; $('crewcode').focus(); return; } const mine = slots.findIndex(v => v && v.code === c); start(mine >= 0 ? mine : -1, c); };
+
+// slot >= 0: you captain that save (and host it whenever you're aboard). slot -1: you board a friend's sub as crew.
+function start(slot, guestCode) {
   initAudio(); SFX.dock();
   P.name = ($('callsign').value.trim() || 'Diver').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 12) || 'Diver';
-  const code = crewCode(); try { history.replaceState(null, '', '?crew=' + encodeURIComponent(code)); } catch (e) { }
-  try { localStorage.setItem('pressure-prefs', JSON.stringify({ n: P.name, c: code })); } catch (e) { }
+  let code;
+  if (slot >= 0) { SAVE.slot = slot; SAVE.key = slotKey(slot); S = newState(); applySave(S, slots[slot]); code = S.code = slots[slot].code; S.own = SAVE.owner; P.cap = 1; NET.cap = 1; }
+  else { SAVE.slot = -1; S = newState(); S.own = 'guest'; code = guestCode; P.cap = 0; NET.cap = 0; }
+  try { history.replaceState(null, '', '?crew=' + encodeURIComponent(code)); } catch (e) { }
+  try { localStorage.setItem('pressure-prefs', JSON.stringify({ n: P.name })); } catch (e) { }
   $('title').hidden = true; $('hud').hidden = false; if (isTouch) $('touch').hidden = false; playing = true; P.since = Date.now(); NET.since = P.since;
-  P.x = .4; P.z = 1.6; P.yaw = 0; camLocal.set(P.x, 1.62, P.z);
-  banner(`DSV KESTREL · ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name.toUpperCase()}`, 'WELCOME ABOARD');
+  P.x = .4; P.z = 1.6; P.yaw = 0; camLocal.set(P.x, 1.62, P.z); RS.x = S.sub[0]; RS.y = S.sub[1]; RS.z = S.sub[2]; RS.yaw = S.sub[3];
+  banner(slot >= 0 ? `SAVE ${slot + 1} · ${(OUTPOSTS[S.home | 0] || OUTPOSTS[0]).name.toUpperCase()}` : `BOARDING CREW “${code}”`, 'WELCOME ABOARD');
+  if (slot < 0) toast('Boarding as crew — progress belongs to the captain’s save', 'info');
   if (!isTouch) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
   connect(code, () => { });
-};
+}
+$('quitBtn').onclick = async () => { if (playing) { saveState(S); await cloudSaveNow(); } location.href = location.pathname; };
 // ---------------- Google sign-in + cloud saves ----------------
 let cloudT = 30, cloudDirty = -1, prefsName = !!saved.n;
-function setNote() { $('saveNote').textContent = CLOUD.user ? 'Progress saves to your Google account.' : CLOUD.enabled ? 'Not signed in — progress only saves on this device.' : ''; }
-async function cloudSaveNow() { if (!CLOUD.user || !playing || !NET.host || S.own !== SAVE.owner) return; try { await saveCloud(saveData(S)); } catch (e) { console.warn('cloud save failed', e); } }
+function setNote() { $('saveNote').textContent = CLOUD.user ? 'Your saves sync to your Google account.' : CLOUD.enabled ? 'Not signed in — saves only live on this device.' : ''; }
+async function cloudSaveNow() { if (!CLOUD.user || !playing || !NET.host || SAVE.slot < 0 || S.own !== SAVE.owner) return; try { await saveCloud(SAVE.slot, saveData(S)); } catch (e) { console.warn('cloud save failed', e); } }
 if (CLOUD.enabled) {
   $('acct').hidden = false; setNote();
   $('gbtn').onclick = async () => { try { await signIn(); } catch (e) { $('saveNote').textContent = 'Sign-in failed — ' + (e && e.code ? e.code : 'try again'); } };
@@ -877,17 +921,13 @@ if (CLOUD.enabled) {
   onUser(async u => {
     if (playing) return;
     $('gbtn').hidden = !!u; $('gout').hidden = !u; $('acctT').textContent = u ? 'Signed in as ' + (u.displayName || u.email || 'diver') : '';
-    SAVE.key = u ? 'pressure-save-v4-' + u.uid : 'pressure-save-v4'; SAVE.owner = u ? u.uid : 'local';
-    let best = readLocal();
-    if (u) { try { const c = await loadCloud(); if (c && (!best || (c.ts || 0) >= (best.ts || 0))) best = c; } catch (e) { console.warn('cloud load failed', e); } }
-    S = newState(); if (best) applySave(S, best); S.own = SAVE.owner;
+    SAVE.owner = u ? u.uid : 'local'; await loadSlots();
     if (u && !prefsName && u.displayName) $('callsign').value = u.displayName.split(' ')[0].slice(0, 12);
     setNote();
   });
-  $('dive').disabled = true; $('dive').style.opacity = .5; const enable = () => { $('dive').disabled = false; $('dive').style.opacity = ''; };
-  onUser(() => enable()); setTimeout(enable, 6000);
-  initCloud().then(ok => { if (!ok) { enable(); $('acct').hidden = true; setNote(); } });
+  initCloud().then(ok => { if (!ok) { $('acct').hidden = true; setNote(); } });
 }
+loadSlots();
 addEventListener('visibilitychange', () => { if (document.hidden && playing) { saveState(S); cloudSaveNow(); } });
 addEventListener('pagehide', () => { if (playing) saveState(S); });
 function cloudTick(dt) {

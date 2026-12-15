@@ -2,12 +2,13 @@
 import { clamp, damp, angDiff, terrainH, OUTPOSTS, UPG, UPK, CTYPE, CTYPES, TREASURES, TTYPE, TKEYS, TSIZE, holdUsed, HEART, genTreasures, LEAK_SLOTS, CLAW, LANDMARKS, OBJ, objDone, BOSSES, bloodCost, TURRETS, turretBaseYaw, STATION, levelOf } from './util.js';
 
 const SAVE_KEY = 'pressure-save-v4';
-export const SAVE = { key: SAVE_KEY, owner: 'local' };
+export const SAVE = { key: SAVE_KEY, owner: 'local', slot: -1 };
 const ST0 = () => ({ sal: 0, sold: 0, buys: 0, kills: 0, idols: 0, heart: 0, win: 0, earned: 0, maxD: 0, disc: 0, blood: 0, bosses: 0, maxLv: 0 });
-export function saveData(S) { return { v: 4, ts: Date.now(), m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen || 0, got: S.got, cg: S.cg, blood: S.blood || 0, home: S.home || 0 }; }
+export function saveData(S) { return { v: 4, ts: Date.now(), code: S.code || '', m: S.m, up: S.up, ob: S.ob, st: S.st, disc: S.disc, gen: S.gen || 0, got: S.got, cg: S.cg, blood: S.blood || 0, home: S.home || 0 }; }
 export function readLocal() { try { const s = JSON.parse(localStorage.getItem(SAVE.key) || 'null'); return s && s.v === 4 ? s : null; } catch (e) { return null; } }
 export function applySave(S, s) {
   if (!s || s.v !== 4) return S;
+  S.code = s.code || '';
   S.m = s.m || 0; S.up = (s.up || []).slice(); S.ob = s.ob || 0; S.st = Object.assign(ST0(), s.st || {});
   S.got = (s.got || []).slice(); S.disc = (s.disc || []).slice(); S.gen = s.gen || 0; S.cg = (s.cg || []).map(c => c.slice()); S.blood = s.blood || 0;
   S.home = clamp(s.home || 0, 0, OUTPOSTS.length - 1); const d = OUTPOSTS[S.home].dock; S.sub = [d.x, d.y, d.z, d.yaw, 0, 0, 0]; S.dk = S.home + 1;
@@ -24,7 +25,7 @@ export function newState() {
   applySave(S, readLocal()); genTreasures(S.gen); S.uid = 1 + S.cg.reduce((m, c) => Math.max(m, c[2] || 0), 0);
   return S;
 }
-export function saveState(S) { if (S.own && S.own !== SAVE.owner) return; try { localStorage.setItem(SAVE.key, JSON.stringify(saveData(S))); } catch (e) { } }
+export function saveState(S) { if (SAVE.slot < 0 || (S.own && S.own !== SAVE.owner)) return; try { localStorage.setItem(SAVE.key, JSON.stringify(saveData(S))); } catch (e) { } }
 export function wipeSave() { try { localStorage.removeItem(SAVE.key); } catch (e) { } }
 
 const H = { ai: new Map(), spawnT: 6, crushT: 4, shotCd: 0, tcd: [0, 0], scrapeCd: 0, undockT: 0, pingCd: 0, fullT: 0, saveT: 0, bossT: 0, lastKill: null };

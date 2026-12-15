@@ -1,6 +1,6 @@
 // Co-op over the artifact "room" capability. Presence only: each player publishes their own
 // state; the host (earliest aboard) also publishes the world. Works solo when no room is available.
-export const NET = { room: null, me: 'local', host: true, hostId: 'local', peers: [], since: Date.now(), status: 'solo', code: '' };
+export const NET = { room: null, me: 'local', host: true, hostId: 'local', peers: [], since: Date.now(), status: 'solo', code: '', cap: 0 };
 
 // When hosted on our own server: a WebSocket relay that offers the same calls as the artifact room.
 function wsRoom(code) {
@@ -42,8 +42,10 @@ export async function connect(code, onChange) {
 }
 
 export function elect() {
+  if (NET.cap) { NET.hostId = NET.me; NET.host = true; return; } // captain of this save always hosts it
   const c = NET.peers.filter(p => p.kind === 'viewer' && p.presence && p.presence.p && p.presence.p.since);
-  c.sort((a, b) => (a.presence.p.since - b.presence.p.since) || (a.peer < b.peer ? -1 : 1));
+  // the crew's captain (whose save slot owns this crew code) hosts whenever they're aboard
+  c.sort((a, b) => ((b.presence.p.cap ? 1 : 0) - (a.presence.p.cap ? 1 : 0)) || (a.presence.p.since - b.presence.p.since) || (a.peer < b.peer ? -1 : 1));
   NET.hostId = c.length ? c[0].peer : NET.me;
   NET.host = NET.hostId === NET.me || !NET.room;
 }

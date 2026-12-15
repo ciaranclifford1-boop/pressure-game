@@ -59,16 +59,17 @@ kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 
     <p class="lead">Crew a deep-sea salvage sub. Descend an ocean pit nearly 11 km deep, claw rare treasure off the seabed, discover what’s down there — and keep the water out.</p>
     <div id="acct" hidden><button id="gbtn"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.2 5.6c4.2-3.9 7.1-9.6 7.1-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.2-5.6c-2 1.4-4.7 2.3-8.7 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>Sign in with Google</button><span id="acctT"></span><button id="gout" hidden>Sign out</button></div>
     <div id="saveNote"></div>
+    <div id="slotsHead">Your expeditions <small>· up to 5 saves, each with its own crew</small></div>
+    <div id="slots"></div>
     <div class="row">
       <div><label for="callsign">Callsign</label><input id="callsign" maxlength="12" autocomplete="off"></div>
-      <div><label for="crewcode">Crew code</label><input id="crewcode" maxlength="16" autocomplete="off"></div>
+      <div><label for="crewcode">Join a friend’s crew</label><input id="crewcode" maxlength="16" autocomplete="off" placeholder="crew code"></div>
     </div>
-    <div id="lobby"><button id="newCrew" type="button">New private crew</button><button id="copyInvite" type="button">Copy invite link</button><span id="lobbyNote"></span></div>
-    <button id="dive">DIVE IN <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h12M12 5l7 7-7 7" stroke="#141414" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
+    <div id="lobby"><span id="lobbyNote"></span></div>
+    <button id="dive">BOARD AS CREW <svg width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h12M12 5l7 7-7 7" stroke="#141414" stroke-width="3" fill="none" stroke-linecap="round"/></svg></button>
     <div class="keys" id="keyhelp"><span><kbd>WASD</kbd> walk / steer</span><span><kbd>E</kbd> use, sit, repair</span><span><kbd>Shift</kbd><kbd>Space</kbd> dive / rise</span><span><kbd>Click</kbd> fire / grab</span><span><kbd>G</kbd> claw (solo)</span><span><kbd>B</kbd> release boss blood</span><span><kbd>V</kbd> outside view</span></div>
-    <div class="hint">Co-op: friends who open this page and enter the same crew code board your sub. Up to 4 crew: pilot, navigator, claw operator and two gunners. Share your invite link to bring friends aboard.</div>
+    <div class="hint">Each expedition is a save with its own crew code. Hit Invite on it and send the link — friends board your sub and help you progress. Up to 4 crew: pilot, navigator, claw operator and two gunners.</div>
     <div class="rot">Turn your phone sideways to play</div>
-    <button id="reset">Reset saved progress</button>
   </div>
 </div>
 
@@ -144,6 +145,7 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
     <div class="chip ts" id="depthChip"><b id="dchipT">0 m</b></div>
     <div class="chip small" id="netchip">Solo</div>
     <button class="chip small" id="inviteBtn" type="button">Invite</button>
+    <button class="chip small" id="quitBtn" type="button">Save &amp; exit</button>
   </div>
   <div id="crew" class="ts"></div>
   <div id="bossbar" hidden><div id="bossName"></div><div class="track"><div id="bossFill"></div></div></div>
@@ -171,10 +173,23 @@ body.touch #prompt{top:auto;bottom:max(64px,calc(var(--sb) + 58px))}
 #tbtns #bFire{background:rgba(95,227,255,.3);border-color:var(--c)}
 #tbtns button.pressed{filter:brightness(1.5)}
 #tmenu{position:absolute;right:max(16px,var(--sr));top:max(120px,calc(var(--st) + 110px));pointer-events:auto;width:44px;height:44px;border-radius:10px;background:var(--panel);border:1px solid rgba(255,255,255,.2)}
+#title{align-items:safe flex-end;overflow-y:auto}
+#slotsHead{font:800 15px 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--y);margin:4px 0 6px}
+#slotsHead small{font:500 12px Barlow,sans-serif;letter-spacing:0;text-transform:none;color:#8fb5c4}
+#slots{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.slot{display:flex;align-items:center;gap:8px;padding:5px 7px 5px 12px;border-radius:10px;background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.14)}
+.slot.hl{border-color:var(--y);box-shadow:0 0 0 1px var(--y)}
+.slot .si{flex:1;min-width:0;font-size:13px;color:#cfe9f3;line-height:1.25}
+.slot .si b{display:block;font:800 16px 'Barlow Condensed',sans-serif;letter-spacing:.03em;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .si em{font-style:normal;color:#8fb5c4}
+.slot button{border:0;border-radius:8px;padding:8px 11px;font:800 14px 'Barlow Condensed',sans-serif;letter-spacing:.04em;cursor:pointer;background:rgba(95,227,255,.14);color:#cfefff;border:1px solid rgba(95,227,255,.4)}
+.slot button.play{background:var(--y);color:#141414;border-color:var(--y)}
+.slot button.del{background:none;border-color:rgba(255,120,120,.35);color:#ff9a9a;padding:8px 9px}
+.slot.empty .si b{color:#8fb5c4}
 #lobby{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
 #lobby button{background:rgba(95,227,255,.12);border:1px solid rgba(95,227,255,.5);color:#cfefff;border-radius:8px;padding:8px 12px;font:700 13px 'Barlow',sans-serif;cursor:pointer}
 #lobbyNote{font-size:12px;color:#9fc6d6}
-#inviteBtn{cursor:pointer;border:1px solid rgba(95,227,255,.5);color:#cfefff;background:rgba(6,16,24,.6);pointer-events:auto;font:700 12px 'Barlow',sans-serif}
+#quitBtn,#inviteBtn{cursor:pointer;border:1px solid rgba(95,227,255,.5);color:#cfefff;background:rgba(6,16,24,.6);pointer-events:auto;font:700 12px 'Barlow',sans-serif}
 #bossbar{position:fixed;left:50%;top:max(78px,calc(var(--st) + 70px));transform:translateX(-50%);width:min(460px,70vw);z-index:6;text-align:center;pointer-events:none}
 #bossName{font:800 20px/1 'Barlow Condensed',sans-serif;letter-spacing:.12em;color:#ff6b6b;text-shadow:0 0 12px rgba(255,40,40,.6);margin-bottom:6px}
 #bossbar .track{height:10px;border-radius:6px;background:rgba(40,0,0,.6);border:1px solid rgba(255,90,90,.6);overflow:hidden}
